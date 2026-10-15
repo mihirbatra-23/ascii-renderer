@@ -205,6 +205,7 @@ Hairlines first. `--shadow-pop` is used only on popovers, menus, toasts, the pro
   - **Edges** (Shape and Ramp): a "Contour lines" switch (strokes `| / \ - _` along strong edges, over the fill) and a Threshold slider that stays in place, disabled, while the switch is off.
   - **Glyphs:** a charset select with a density-sorted preview string.
   - **Color:** Mono / Source / Duotone segments. Shadow, Ink and Paper swatches (Ink and Paper only in Mono; none in Source).
+  - **Display:** Bloom with its Radius (which stays in place, disabled, while Bloom is off), Scanlines and Curvature, each slider reading "Off" at 0, and a reset button in the head. On phones it sits in the Color tab.
   - **Advanced:** collapsed. Dither, font, cell, line height.
 - **Dock header:** "Adjust", a Presets menu (save, load, built-ins, delete, and "Copy settings link": a URL that opens the app with these parameters; files are never part of it) and Reset all.
 - **Status bar:** Live · Mode · Grid · Render · FPS · GPU, then Cursor · Zoom · On-device.
@@ -230,6 +231,7 @@ The stage and dock are the same as the image editor, plus the transport docked t
   - The hint and parameters follow the mode: Ramp replaces Edge sharpness with Dither.
   - A **Motion** section: Stability (0–1) and Output fps (12 / 15 / 30 / Src 24).
   - Glyphs and Color collapse to one-line summary rows with a chevron.
+  - Display adds Persistence (0–500 ms), the afterglow moving glyphs leave behind.
 - **Status bar:** Playing · Rate · Grid · Render ms/f · FPS · Decode (WebCodecs or the media element), then Cursor · Zoom · On-device. (An earlier board showed a "Cached n / N fr" readout; it was dropped: frames decode on demand, so there is no cache worth reporting.)
 - **Camera** (a live source): the source chip shows a "Live" badge; the transport is a play / pause button (pause freezes the frame) and "CAMERA 1280 × 720 · 30 fps", with no timeline, trim or speed. Closing the file stops the camera.
 
@@ -243,6 +245,7 @@ The stage and dock are the same as the image editor, plus the transport docked t
 - **Format:**
   - Still row: PNG Raster, SVG Vector, TXT Text, HTML Web page.
   - Motion row: GIF, MP4 H.264, WebM VP9. These are disabled for stills, with the reason underneath.
+  - While a display effect is on, SVG, TXT and HTML carry a hint that they keep the characters rather than pixels, naming the formats that show the effects.
 - **Size:**
   - A 44 px two-line segment: 1× / 2× / 4× / Custom, each with its exact pixels.
   - Output card: the 24 px readout "2560 × 1440 px" and the aspect glyph (solid = output, dashed = source at the same scale).

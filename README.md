@@ -13,6 +13,7 @@ Turn images, GIFs, video and webcam input into ASCII art, live in the browser. E
 - Video and GIF playback with trimming and a stability control that stops glyphs flickering
 - Export to PNG, SVG, TXT, HTML, GIF, MP4 and WebM at the source's aspect ratio
 - Mono, source color and duotone
+- Optional display effects: bloom, scanlines, CRT curvature and phosphor persistence
 - Settings links that recreate a look
 
 ## How it works

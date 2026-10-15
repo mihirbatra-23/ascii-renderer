@@ -16,6 +16,7 @@
  *                                        and back, what an output rectangle reads, the rounded screen
  *                                        edge and the vignette
  *   afterglowDecay(dtMs, tauMs)          persistence: exp(−Δt / τ)
+ *   AfterglowClock                       which frames a persistence history holds (both engines)
  *   bloomLevels(w, h), DOWNSAMPLE_KERNEL, UPSAMPLE_EVEN, UPSAMPLE_ODD, bloomNorm(levels, spread)
  *   srgbToLinear(c), linearToSrgb(l), AFTERGLOW_ROUNDING
  *   CPU reference: foldAfterglow, bloomCpu, displayCpu
@@ -187,6 +188,59 @@ export function afterglowDecay(dtMs: number, tauMs: number): number {
  * low value that rounds back up every frame.
  */
 export const AFTERGLOW_ROUNDING = 0.02;
+
+/**
+ * Which frames an afterglow history holds: the frame on show and the one before it. Both engines
+ * keep their two history buffers in step with it.
+ */
+export class AfterglowClock {
+  hasCurrent = false;
+  hasPrevious = false;
+  private time: number | null = null;
+  private previousTime: number | null = null;
+  private serial = -1;
+
+  /**
+   * Brings the clock to the frame on show: `serial` changes with every frame set, `time` is its media
+   * time in seconds. A later frame makes the current one the previous one (`advanced`: the caller
+   * swaps its buffers); the same moment again (a re-render, or a recorder and the preview setting the
+   * same frame) keeps the previous frame; anything else (no time, a jump back) starts afresh. Returns
+   * how much of the previous frame's light is left (0: none to show).
+   */
+  step(serial: number, time: number | undefined, tauMs: number): { advanced: boolean; decay: number } {
+    let advanced = false;
+    const t = time ?? null;
+    if (serial !== this.serial) {
+      if (this.hasCurrent && t !== null && this.time !== null && t > this.time) {
+        advanced = true;
+        this.previousTime = this.time;
+        this.hasPrevious = true;
+      } else if (!(this.hasCurrent && t !== null && t === this.time)) {
+        this.hasPrevious = false;
+      }
+      this.serial = serial;
+      this.time = t;
+    }
+    this.hasCurrent = true;
+    return { advanced, decay: this.hasPrevious ? afterglowDecay((this.time! - this.previousTime!) * 1000, tauMs) : 0 };
+  }
+
+  /** The frame on show keeps no afterglow of earlier ones (playback paused); returns whether it had one. */
+  clear(): boolean {
+    const had = this.hasPrevious;
+    this.hasPrevious = false;
+    return had;
+  }
+
+  /** Forget every frame (seek, new media, new settings). */
+  reset(): void {
+    this.hasCurrent = false;
+    this.hasPrevious = false;
+    this.time = null;
+    this.previousTime = null;
+    this.serial = -1;
+  }
+}
 
 // ------------------------------------------------------------------------------------------------
 // Bloom
@@ -421,7 +475,7 @@ export interface DisplayInput {
  * the rounded screen is paper), then the afterglow, scanlines, glow and vignette apply in linear
  * light. Returns straight sRGB RGBA8 like an engine raster.
  */
-export function displayCpu(input: DisplayInput): Uint8ClampedArray {
+export function displayCpu(input: DisplayInput): Uint8ClampedArray<ArrayBuffer> {
   const { image, scale, frame, settings: s, afterglow, bloom } = input;
   const { width, height } = image;
   const out = new Uint8ClampedArray(width * height * 4);

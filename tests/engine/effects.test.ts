@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_PARAMS } from '../../src/engine/types';
 import { affectsAnalysis } from '../../src/engine/gl/params';
 import {
+  AfterglowClock,
   afterglowDecay,
   bloomCpu,
   bloomLevels,
@@ -225,6 +226,29 @@ describe('§10 persistence', () => {
     const at60 = afterglowDecay(1000 / 60, 150) ** 60;
     expect(at30).toBeCloseTo(at60, 12);
     expect(at30).toBeCloseTo(afterglowDecay(1000, 150), 12);
+  });
+
+  it('follows the frames in time: a later frame advances, the same moment keeps, a jump back or a pause starts again', () => {
+    const clock = new AfterglowClock();
+    expect(clock.step(1, 0, 100)).toEqual({ advanced: false, decay: 0 });
+    expect(clock.step(2, 0.04, 100)).toEqual({ advanced: true, decay: afterglowDecay(40, 100) });
+    // Re-rendered (new settings) or set again by a recorder: the same previous frame, not another step.
+    expect(clock.step(2, 0.04, 100)).toEqual({ advanced: false, decay: afterglowDecay(40, 100) });
+    expect(clock.step(3, 0.04, 100)).toEqual({ advanced: false, decay: afterglowDecay(40, 100) });
+    // A jump back (loop, seek) or a frame without a time starts afresh.
+    expect(clock.step(4, 0.02, 100)).toEqual({ advanced: false, decay: 0 });
+    expect(clock.step(5, 0.06, 100).advanced).toBe(true);
+    expect(clock.step(6, undefined, 100)).toEqual({ advanced: false, decay: 0 });
+    // Paused: the frame on show loses its afterglow; playing on builds it again.
+    clock.step(7, 1, 100);
+    clock.step(8, 1.04, 100);
+    expect(clock.clear()).toBe(true);
+    expect(clock.step(8, 1.04, 100).decay).toBe(0);
+    const resumed = clock.step(9, 1.08, 100);
+    expect(resumed.advanced).toBe(true);
+    expect(resumed.decay).toBeCloseTo(afterglowDecay(40, 100), 12);
+    clock.reset();
+    expect(clock.step(10, 1.12, 100)).toEqual({ advanced: false, decay: 0 });
   });
 
   it('keeps the brighter of the frame and the decayed afterglow, and decays to nothing', () => {

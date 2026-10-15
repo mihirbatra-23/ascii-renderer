@@ -23,7 +23,7 @@
  *     display(draw)                    the display pass into the bound framebuffer and viewport
  *     trim(), dispose()
  */
-import { afterglowDecay, bloomLevels, bloomNorm, srgbToLinear, type EffectSettings } from '../effects';
+import { AfterglowClock, bloomLevels, bloomNorm, srgbToLinear, type EffectSettings } from '../effects';
 import { createFramebuffer, createTexture, TEX, type GL, type TextureFormat } from './gl';
 import type { GpuResources } from './resources';
 
@@ -95,11 +95,7 @@ export class GpuEffects {
   /** The persistence track: two afterglow buffers (RGBA8, the afterglow encoding). */
   private track: [Target, Target] | null = null;
   private current = 0;
-  private hasCurrent = false;
-  private hasPrevious = false;
-  private time: number | null = null;
-  private previousTime: number | null = null;
-  private serial = -1;
+  private readonly clock = new AfterglowClock();
   private transparent = false;
   trackVersion = 0;
 
@@ -141,11 +137,8 @@ export class GpuEffects {
   // Persistence
 
   /**
-   * Brings the track to the frame on show and folds `frame` into it: a new frame later in time
-   * (`serial` changed, `time` in seconds ahead of the last) moves the last one into the previous
-   * slot; the same moment re-rendered (new settings, a recorder and the preview setting the same
-   * frame) folds again against the same previous frame; anything else starts a fresh afterglow.
-   * Returns the previous frame's afterglow and how much of it is left, or null.
+   * Brings the track to the frame on show (AfterglowClock: `serial` and `time` in seconds) and folds
+   * `frame` into it. Returns the previous frame's afterglow and how much of it is left, or null.
    */
   advance(frame: Target, serial: number, time: number | undefined, tauMs: number, transparent: boolean): { previous: Target; decay: number } | null {
     const { gl } = this;
@@ -156,19 +149,8 @@ export class GpuEffects {
       this.resetAfterglow();
       this.transparent = transparent;
     }
-    const t = time ?? null;
-    if (serial !== this.serial) {
-      if (this.hasCurrent && t !== null && this.time !== null && t > this.time) {
-        this.current = 1 - this.current;
-        this.previousTime = this.time;
-        this.hasPrevious = true;
-      } else if (!(this.hasCurrent && t !== null && t === this.time)) {
-        this.hasPrevious = false;
-      }
-      this.serial = serial;
-      this.time = t;
-    }
-    const decay = this.hasPrevious ? afterglowDecay((this.time! - this.previousTime!) * 1000, tauMs) : 0;
+    const { advanced, decay } = this.clock.step(serial, time, tauMs);
+    if (advanced) this.current = 1 - this.current;
     const track = this.track!;
     const previous = track[1 - this.current];
     gl.bindFramebuffer(gl.FRAMEBUFFER, track[this.current].fbo);
@@ -177,30 +159,23 @@ export class GpuEffects {
     gl.disable(gl.BLEND);
     this.gpu.program('fx-fold').use().texture('uFrame', 0, frame.texture).texture('uPrev', 1, previous.texture).float('uDecay', decay);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.hasCurrent = true;
     this.trackVersion++;
     return decay > 0 ? { previous, decay } : null;
   }
 
   /** The afterglow buffer folded last (the bloom source while persistence is on). */
   get afterglow(): Target | null {
-    return this.track && this.hasCurrent ? this.track[this.current] : null;
+    return this.track && this.clock.hasCurrent ? this.track[this.current] : null;
   }
 
   /** The frame on show keeps no afterglow of earlier ones (playback paused); later frames build it again. */
   clearAfterglow(): void {
-    if (!this.hasPrevious) return;
-    this.hasPrevious = false;
-    this.trackVersion++;
+    if (this.clock.clear()) this.trackVersion++;
   }
 
   /** Forget every frame (seek, new media, new settings). */
   resetAfterglow(): void {
-    this.hasCurrent = false;
-    this.hasPrevious = false;
-    this.time = null;
-    this.previousTime = null;
-    this.serial = -1;
+    this.clock.reset();
     this.trackVersion++;
   }
 

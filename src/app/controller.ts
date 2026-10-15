@@ -205,7 +205,7 @@ function commit(next: Prepared, engine: RendererEngine): void {
   const prev = current;
   prev?.detach();
   engine.setLevels(next.levels);
-  engine.setSource(next.first.frame, next.info);
+  engine.setSource(next.first.frame, { ...next.info, time: next.first.time });
   engine.resetHistory();
   const presentation: Presentation = { media: next.media, player: next.player, detach: () => undefined };
   if (next.player) presentation.detach = wirePlayer(presentation, next.player, engine, next.info, next.first.time);
@@ -248,7 +248,8 @@ function wirePlayer(presentation: Presentation, player: Player, engine: Renderer
   let lastTime = firstTime;
   const off = player.onFrame((frame, time) => {
     if (current !== presentation) return;
-    engine.setSource(frame, info);
+    // The media time lets persistence fade the afterglow by the time between frames.
+    engine.setSource(frame, { ...info, time });
     if (time < lastTime || time - lastTime > CONTINUOUS_SEC) engine.resetHistory();
     lastTime = time;
     requestRender();

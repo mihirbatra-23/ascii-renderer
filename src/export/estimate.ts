@@ -2,6 +2,7 @@ import type { AsciiEngine, RenderParams } from '../engine/types';
 import type { LoadedAnimation, LoadedVideo } from '../media/types';
 import { ExportError } from './errors';
 import { sampleGifDeltas, type GifDeltaSample } from './gif-estimate';
+import type { PaletteParams } from './gif-palette';
 import { evenSize, gridPixelSize, normaliseMargin, type PixelSize } from './geometry';
 import { sampleMotion, type MotionSource } from './motion';
 import { planOutput, readPlanned, type OutputPlan } from './output';
@@ -27,7 +28,7 @@ export type EstimateMedia =
  * the engine. Without it, GIF sizes come from the clip's measured motion alone (a rougher model).
  */
 export interface GifDeltaSampler {
-  params: Pick<RenderParams, 'colorMode' | 'ink' | 'paper' | 'shadowInk'>;
+  params: Pick<RenderParams, 'colorMode' | 'ink' | 'paper' | 'shadowInk'> & PaletteParams;
   engine(): Promise<AsciiEngine>;
 }
 

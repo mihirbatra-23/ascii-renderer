@@ -134,6 +134,15 @@ useStore.subscribe(
 );
 // Export's Transparent background shows in the preview as paper dropped over a checker.
 useStore.subscribe(selectTransparentPreview, () => requestRender());
+// A paused frame shows no afterglow of the frames before it (persistence), as its still export does.
+useStore.subscribe(
+  (s) => s.playback.playing,
+  (playing) => {
+    if (playing) return;
+    runtime.get().engine?.clearAfterglow?.();
+    requestRender();
+  },
+);
 
 function viewKey(v: ViewState): string {
   return `${v.mode}|${v.split}|${v.compareWith}|${v.zoom}|${v.panX}|${v.panY}`;

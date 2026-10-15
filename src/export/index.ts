@@ -19,6 +19,7 @@ export { bundledFont } from './fonts';
 export { exportTxt, exportHtml, exportSvg, type TxtExportOptions, type HtmlExportFileOptions, type SvgExportFileOptions } from './still';
 export { exportPng, type PngExportOptions } from './png';
 export { exportGif, type GifExportOptions } from './gif';
+export { usesFixedPalette } from './gif-palette';
 export { exportVideo, type FrameSequence, type VideoExportInput, type VideoExportOptions } from './video';
 export { exportAudioPlan, type AudioPlan } from './audio';
 export { startRecording, type LiveRecording, type RecordingOptions } from './recorder';

@@ -66,6 +66,13 @@ describe('fixed palettes', () => {
     expect(usesFixedPalette({ colorMode: 'mono' })).toBe(true);
     expect(usesFixedPalette({ colorMode: 'duotone' })).toBe(true);
   });
+
+  it('display effects use an adaptive palette too (their glow and shading fall between ink and paper)', () => {
+    expect(usesFixedPalette({ colorMode: 'mono', bloom: 0, scanlines: 0, curvature: 0, persistence: 0 })).toBe(true);
+    for (const effect of ['bloom', 'scanlines', 'curvature', 'persistence'] as const) {
+      expect(usesFixedPalette({ colorMode: 'duotone', [effect]: 0.3 }), effect).toBe(false);
+    }
+  });
 });
 
 describe('PaletteMapper (stable across frames)', () => {

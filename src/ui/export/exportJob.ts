@@ -29,6 +29,7 @@ import {
   saveBlob,
   snapshotToText,
   startRecording,
+  usesFixedPalette,
   videoFrames,
   videoSamples,
   type ExportProgress,
@@ -198,9 +199,10 @@ async function exportMotion(
     if (format === 'gif') {
       const frames =
         media.kind === 'animation' ? animationFrames(media, range) : videoFrames(media, { ...range, fps: gifFps(media.fps, fps) });
-      // Source colour builds one palette for the whole GIF: sample it across the clip, not just its start.
+      // Source colour and display effects build one palette for the whole GIF: sample it across the
+      // clip, not just its start.
       let paletteSamples: AsyncIterable<FrameInput> | undefined;
-      if (params.colorMode === 'source') paletteSamples = media.kind === 'animation' ? animationSamples(media, range) : videoSamples(media, range);
+      if (!usesFixedPalette(params)) paletteSamples = media.kind === 'animation' ? animationSamples(media, range) : videoSamples(media, range);
       const gifOptions = { ...rasterSize(plan), margin, loopCount: gifLoopCount(media), frameCount, paletteSamples, sourceName, params };
       return await exportGif(engine, frames, gifOptions, onProgress, signal);
     }

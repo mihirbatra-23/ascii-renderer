@@ -19,6 +19,8 @@ export interface OutputRequest {
   transparentBackground?: boolean;
   /** ExportOptions.targetWidth: an exact width that overrides `scale`. */
   targetWidth?: number;
+  /** RasterOptions.sequence: a frame of a GIF, video or recording (persistence carries the afterglow). */
+  sequence?: boolean;
 }
 
 /**
@@ -55,7 +57,7 @@ export function planOutput(engine: AsciiEngine, request: OutputRequest): OutputP
     throw new ExportError('too-large', tooLargeMessage(rasterSize, scale, best, base, engine.maxRasterSize, target !== null));
   }
   return {
-    raster: { scale, margin, transparentBackground: request.transparentBackground ?? false },
+    raster: { scale, margin, transparentBackground: request.transparentBackground ?? false, ...(request.sequence ? { sequence: true } : {}) },
     rasterSize,
     size: target?.size ?? rasterSize,
     grid: { cols: grid.cols, rows: grid.rows },

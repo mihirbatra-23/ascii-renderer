@@ -9,7 +9,7 @@ import type { LoadedAnimation, LoadedImage, LoadedVideo } from '../media/types';
 import { ExportError } from './errors';
 import { animationSpans, clampRange, spreadTimes, videoFrameTimes, type TimeRange } from './timing';
 
-/** A frame to render for an animated export. */
+/** A frame to render for an animated export (`info.time`: its time in the output, for persistence). */
 export interface FrameInput {
   source: FrameSource;
   info: SourceInfo;
@@ -32,13 +32,15 @@ export async function* animationFrames(anim: LoadedAnimation, range: TimeRange =
   const info: SourceInfo = { width: anim.width, height: anim.height, animated: true };
   const release = anim.retain();
   try {
+    let elapsedMs = 0;
     for (const [index, durationMs] of animationSpans(anim.durations, range)) {
       const frame = await anim.readFrame(index);
       try {
-        yield { source: frame, info, durationMs };
+        yield { source: frame, info: { ...info, time: elapsedMs / 1000 }, durationMs };
       } finally {
         frame.close();
       }
+      elapsedMs += durationMs;
     }
   } finally {
     release();
@@ -101,7 +103,7 @@ export async function* videoFrames(video: LoadedVideo, opts: TimeRange & { fps: 
     let shown = false;
     for await (const [frame, t] of framesAtTimes(decoded, times)) {
       shown = true;
-      yield { source: frame.canvas, info, durationMs: Math.min(1 / opts.fps, end - t) * 1000 };
+      yield { source: frame.canvas, info: { ...info, time: t }, durationMs: Math.min(1 / opts.fps, end - t) * 1000 };
     }
     if (!shown) throw new ExportError('empty', 'No frames could be read from this video.');
   } finally {

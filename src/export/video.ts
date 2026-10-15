@@ -172,7 +172,7 @@ async function convertVideo(job: EncodeJob, video: LoadedVideo, target: VideoTar
             scratch.height = h;
           }
           sample.draw(scratchCtx, 0, 0);
-          const frame = await renderer.videoFrame(scratch, { width: w, height: h, animated: true }, sample.timestamp, sample.duration);
+          const frame = await renderer.videoFrame(scratch, { width: w, height: h, animated: true, time: sample.timestamp }, sample.timestamp, sample.duration);
           progress.report(++frames, fraction);
           await yieldToEventLoop();
           return new mb.VideoSample(frame, { timestamp: sample.timestamp, duration: sample.duration });
@@ -365,7 +365,8 @@ async function encodeVideo(
     alpha = false;
   }
   if (choice?.warning) warnings.push(choice.warning);
-  const plan: OutputPlan = { ...planned, raster: { ...planned.raster, transparentBackground: alpha } };
+  // Every frame continues the sequence (persistence carries the afterglow from frame to frame).
+  const plan: OutputPlan = { ...planned, raster: { ...planned.raster, transparentBackground: alpha, sequence: true } };
 
   const total =
     input.kind === 'video'

@@ -151,7 +151,7 @@ export async function* playbackFrames(video: LoadedVideo, range: TimeRange, sign
     while (!signal?.aborted) {
       const t = await nextPresentedFrame(el, ended);
       if (t >= end) break;
-      yield { source: el, info, durationMs: Math.max(0, (t - last) * 1000) };
+      yield { source: el, info: { ...info, time: t }, durationMs: Math.max(0, (t - last) * 1000) };
       last = t;
     }
   } finally {

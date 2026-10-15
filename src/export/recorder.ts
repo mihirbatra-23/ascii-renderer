@@ -54,8 +54,9 @@ export function startRecording(engine: AsciiEngine, media: LoadedVideo, opts: Re
   const mimeType = realtimeRecorderMime(opts.format);
   if (!mimeType) throw new ExportError('unsupported', 'This browser can’t record video. Try a recent Chrome, Edge, Firefox or Safari.');
   const container: VideoContainer = mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
-  // MediaRecorder support for alpha is too uneven to promise, so recordings keep the paper.
-  const request: OutputRequest = { ...opts, transparentBackground: false };
+  // MediaRecorder support for alpha is too uneven to promise, so recordings keep the paper. Frames
+  // are a sequence: persistence carries the afterglow, as the preview shows it.
+  const request: OutputRequest = { ...opts, transparentBackground: false, sequence: true };
   const info: SourceInfo = { width: media.width, height: media.height, animated: true };
   engine.setSource(media.element, info);
   const plan = planOutput(engine, request);
@@ -101,9 +102,9 @@ export function startRecording(engine: AsciiEngine, media: LoadedVideo, opts: Re
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(staging, Math.floor((plan.size.width - w) / 2), Math.floor((plan.size.height - h) / 2), w, h);
   };
-  const capture = async () => {
+  const capture = async (time: number) => {
     try {
-      engine.setSource(el, info);
+      engine.setSource(el, { ...info, time });
       // Re-planned per frame: with the preview engine, the grid can change while recording.
       const pixels = await readPlanned(engine, planOutput(engine, request));
       if (stoppedAt !== null) return;
@@ -116,12 +117,12 @@ export function startRecording(engine: AsciiEngine, media: LoadedVideo, opts: Re
       inFlight = null;
     }
   };
-  const onFrame = () => {
+  const onFrame = (_now?: number, meta?: VideoFrameCallbackMetadata) => {
     // A failed render ends capturing; stop() reports it.
     if (stoppedAt !== null || failure !== null) return;
     callback = schedule();
     // Still busy with the previous frame: skip this one (real time beats completeness).
-    if (!inFlight) inFlight = capture();
+    if (!inFlight) inFlight = capture(meta?.mediaTime ?? el.currentTime);
   };
   const schedule = () => ('requestVideoFrameCallback' in el ? el.requestVideoFrameCallback(onFrame) : requestAnimationFrame(onFrame));
   const unschedule = () => ('requestVideoFrameCallback' in el ? el.cancelVideoFrameCallback(callback) : cancelAnimationFrame(callback));

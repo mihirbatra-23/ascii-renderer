@@ -3,7 +3,7 @@ import { parseHex, unpack } from './color';
 import { ExportError, throwIfAborted, withAbort } from './errors';
 import { exportFileName } from './filename';
 import type { ExportFrame, FrameInput } from './frames';
-import { DelayAccumulator, fixedPalette, usesFixedPalette } from './gif-palette';
+import { DelayAccumulator, fixedPalette, usesFixedPalette, type PaletteParams } from './gif-palette';
 import type { GifRequest, GifResponse, GifStartMessage } from './gif-protocol';
 import { planOutput, readPlanned, type OutputPlan } from './output';
 import { transferableBytes } from './pixels';
@@ -20,9 +20,10 @@ export interface GifExportOptions extends Pick<ExportOptions, 'scale' | 'margin'
   /** Number of frames the iterable will yield, for progress and ETA (and a warning if fewer arrive). */
   frameCount?: number;
   /**
-   * Source-colour renders only: frames spread across the clip to build the single global palette
-   * from (animationSamples / videoSamples). Without them the first frames are buffered and sampled
-   * before encoding starts, so colours that appear later in the clip are approximated.
+   * Adaptive palettes only (source colour, display effects: usesFixedPalette): frames spread across
+   * the clip to build the single global palette from (animationSamples / videoSamples). Without them
+   * the first frames are buffered and sampled before encoding starts, so colours that appear later
+   * in the clip are approximated.
    */
   paletteSamples?: AsyncIterable<FrameInput> | Iterable<FrameInput>;
   /** Source file name, for the download name. */
@@ -31,7 +32,7 @@ export interface GifExportOptions extends Pick<ExportOptions, 'scale' | 'margin'
    * The colours the engine renders with, as the caller set them. Without them they are read from
    * the engine's snapshot, a synchronous readback of the whole grid on the export's first frame.
    */
-  params?: Pick<RenderParams, 'colorMode' | 'ink' | 'paper' | 'shadowInk'>;
+  params?: Pick<RenderParams, 'colorMode' | 'ink' | 'paper' | 'shadowInk'> & PaletteParams;
 }
 
 /** Frames handed to the worker but not yet taken; bounds memory to a few raw frames. */
@@ -130,8 +131,10 @@ export async function exportGif(
     let next = await withAbort(iterator.next(), signal);
     if (next.done) throw new ExportError('empty', 'No frames to export.');
     engine.setSource(next.value.source, next.value.info);
-    // Planned once the engine has a frame of the clip: the grid follows the source's size.
-    const plan = planOutput(engine, { ...opts, transparentBackground: false });
+    // Planned once the engine has a frame of the clip: the grid follows the source's size. Frames
+    // are a sequence (persistence carries the afterglow); palette samples are single frames.
+    const plan = planOutput(engine, { ...opts, transparentBackground: false, sequence: true });
+    const samplePlan: OutputPlan = { ...plan, raster: { ...plan.raster, sequence: false } };
     // The palette must match what the engine renders: the caller's params are the ones it set.
     const params = opts.params ?? engine.snapshot().params;
     const fixed = usesFixedPalette(params);
@@ -144,7 +147,7 @@ export async function exportGif(
         throwIfAborted(signal);
         engine.resetHistory();
         engine.setSource(sample.source, sample.info);
-        await client.sendPixels('sample', await readPlanned(engine, plan, signal), signal);
+        await client.sendPixels('sample', await readPlanned(engine, samplePlan, signal), signal);
       }
       // Sampling disturbed the temporal history; render the first frame from a clean state.
       engine.resetHistory();

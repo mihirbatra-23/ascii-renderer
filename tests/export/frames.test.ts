@@ -56,6 +56,14 @@ describe('animationFrames / animationSamples', () => {
     expect(state.holds).toBe(0);
   });
 
+  it('stamps each frame with its time in the output, for persistence', async () => {
+    const { anim } = fakeAnimation([100, 40, 120, 80]);
+    const times = (await collect(animationFrames(anim))).map((f) => f.info.time);
+    expect(times).toEqual([0, 0.1, 0.14, 0.26]);
+    const trimmed = (await collect(animationFrames(anim, { startSec: 0.12 }))).map((f) => f.info.time);
+    expect(trimmed).toEqual([0, 0.02, 0.14]);
+  });
+
   it('releases the frame and the media when the consumer stops early', async () => {
     const { anim, frames, state } = fakeAnimation([10, 10, 10, 10]);
     const it = animationFrames(anim)[Symbol.asyncIterator]();

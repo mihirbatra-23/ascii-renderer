@@ -16,7 +16,7 @@ import type { LoadedAnimation, LoadedVideo } from '../media/types';
 import { parseHex, unpack } from './color';
 import type { FrameInput } from './frames';
 import type { PixelSize } from './geometry';
-import { fixedPalette, usesFixedPalette } from './gif-palette';
+import { fixedPalette, usesFixedPalette, type PaletteParams } from './gif-palette';
 import { planOutput, readPlanned } from './output';
 import { RasterWorker } from './raster-worker';
 import { animationSpans, clampRange, type TimeRange } from './timing';
@@ -62,6 +62,13 @@ async function* frameRuns(media: DeltaMedia, range: TimeRange, fps: number): Asy
       const spans = animationSpans(media.durations, range);
       if (spans.length < 2) return;
       const info: SourceInfo = { width: media.width, height: media.height, animated: true };
+      // Output times, for persistence: each frame starts when the ones before it have been shown.
+      const starts: number[] = [];
+      let elapsed = 0;
+      for (const [, shown] of spans) {
+        starts.push(elapsed / 1000);
+        elapsed += shown;
+      }
       const pairs = Math.min(PAIRS, spans.length - 1);
       for (let k = 0; k < pairs; k++) {
         const i = Math.floor(((k + 0.5) * (spans.length - 1)) / pairs);
@@ -69,7 +76,7 @@ async function* frameRuns(media: DeltaMedia, range: TimeRange, fps: number): Asy
         for (let j = from; j <= i + 1; j++) {
           const frame = await media.readFrame(spans[j][0]);
           try {
-            yield { source: frame, info, left: i + 1 - j };
+            yield { source: frame, info: { ...info, time: starts[j] }, left: i + 1 - j };
           } finally {
             frame.close();
           }
@@ -101,7 +108,7 @@ async function* frameRuns(media: DeltaMedia, range: TimeRange, fps: number): Asy
         for await (const wrapped of sink.canvasesAtTimestamps(run)) {
           // A time the decoder cannot serve repeats the previous frame (as a player would show it).
           const canvas: HTMLCanvasElement | OffscreenCanvas | null = wrapped?.canvas ?? previous;
-          if (canvas) yield { source: canvas, info, left };
+          if (canvas) yield { source: canvas, info: { ...info, time: run[run.length - 1 - left] }, left };
           previous = canvas;
           left--;
         }
@@ -120,14 +127,15 @@ async function* frameRuns(media: DeltaMedia, range: TimeRange, fps: number): Asy
  */
 export async function sampleGifDeltas(
   engine: AsciiEngine,
-  params: Pick<RenderParams, 'colorMode' | 'ink' | 'paper' | 'shadowInk'>,
+  params: Pick<RenderParams, 'colorMode' | 'ink' | 'paper' | 'shadowInk'> & PaletteParams,
   media: DeltaMedia,
   range: TimeRange,
   fps: number,
   sample: GifSampleRaster,
   signal?: AbortSignal,
 ): Promise<GifDeltaSample | null> {
-  const plan = planOutput(engine, sample);
+  // A run renders in order as the export does, persistence included.
+  const plan = planOutput(engine, { ...sample, sequence: true });
   const palette = usesFixedPalette(params) ? fixedPalette(params) : null;
   const paper = unpack(parseHex(params.paper));
   const worker = new RasterWorker();

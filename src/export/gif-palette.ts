@@ -23,9 +23,17 @@ export class DelayAccumulator {
   }
 }
 
-/** Palette strategy: fixed for ink/paper renders, one adaptive global palette for source colour. */
-export function usesFixedPalette(params: Pick<RenderParams, 'colorMode'>): boolean {
-  return params.colorMode !== 'source';
+/** The params that decide the palette: the colour mode, and display effects (absent: off). */
+export type PaletteParams = Pick<RenderParams, 'colorMode'> & Partial<Pick<RenderParams, 'bloom' | 'scanlines' | 'curvature' | 'persistence'>>;
+
+/**
+ * Palette strategy: fixed for ink/paper renders, one adaptive global palette for source colour and
+ * for display effects, whose glow, shading and afterglow fall between the fixed palette's steps
+ * (16 levels of ink over paper banded a glow into rings).
+ */
+export function usesFixedPalette(params: PaletteParams): boolean {
+  const effects = (params.bloom ?? 0) > 0 || (params.scanlines ?? 0) > 0 || (params.curvature ?? 0) > 0 || (params.persistence ?? 0) > 0;
+  return params.colorMode !== 'source' && !effects;
 }
 
 /**

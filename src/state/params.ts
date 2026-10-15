@@ -50,6 +50,8 @@ export interface NumericSpec {
 
 const fixed = (digits: number) => (v: number) => v.toFixed(digits);
 const signed = (digits: number) => (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(digits);
+/** Display effects are off at 0, and their value field says so. */
+const orOff = (format: (v: number) => string) => (v: number) => (v === 0 ? 'Off' : format(v));
 
 export const NUMERIC_SPECS: Record<NumericParamKey, NumericSpec> = {
   columns: { min: 40, max: 400, step: 1, format: (v) => String(Math.round(v)) },
@@ -63,6 +65,11 @@ export const NUMERIC_SPECS: Record<NumericParamKey, NumericSpec> = {
   lineHeight: { min: 1, max: 1.6, step: 0.05, format: fixed(2) },
   stability: { min: 0, max: 1, step: 0.01, format: fixed(2) },
   edgeThreshold: { min: 0, max: 1, step: 0.01, format: fixed(2) },
+  bloom: { min: 0, max: 1, step: 0.01, format: orOff(fixed(2)) },
+  bloomRadius: { min: 0, max: 1, step: 0.01, format: fixed(2) },
+  scanlines: { min: 0, max: 1, step: 0.01, format: orOff(fixed(2)) },
+  curvature: { min: 0, max: 1, step: 0.01, format: orOff(fixed(2)) },
+  persistence: { min: 0, max: 500, step: 10, format: orOff((v) => `${Math.round(v)} ms`) },
 };
 
 /** What each parameter is called on screen (dock labels), for announcements such as "Undone: Contrast". */
@@ -91,6 +98,11 @@ export const PARAM_LABELS: Record<ParamKey, string> = {
   stability: 'Stability',
   edges: 'Contour lines',
   edgeThreshold: 'Edge threshold',
+  bloom: 'Bloom',
+  bloomRadius: 'Bloom radius',
+  scanlines: 'Scanlines',
+  curvature: 'Curvature',
+  persistence: 'Persistence',
 };
 
 /** Parameters grouped the way the dock groups them; resetParams(section) restores one group. */
@@ -101,6 +113,7 @@ export const PARAM_SECTIONS = {
   color: ['colorMode', 'ink', 'shadowInk', 'paper'],
   edges: ['edges', 'edgeThreshold'],
   motion: ['stability'],
+  display: ['bloom', 'bloomRadius', 'scanlines', 'curvature', 'persistence'],
   advanced: ['font', 'lineHeight', 'shapeSharpness', 'ditherPattern', 'halftoneAngle', 'halftoneShape'],
 } as const satisfies Record<string, readonly ParamKey[]>;
 

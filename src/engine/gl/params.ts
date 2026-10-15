@@ -5,7 +5,7 @@
  *   glyphKey(params)               identity of the glyph data: font, charset, line height. Only a
  *                                  change of this key rebuilds geometry, glyph vectors and atlases.
  *   affectsAnalysis(prev, next)    whether a change needs the analysis pass (and a §8 history
- *                                  reset); everything else is a compose-time uniform
+ *                                  reset); everything else is a compose or display uniform
  */
 import type { RenderParams } from '../types';
 
@@ -14,8 +14,8 @@ export function glyphKey(p: Pick<RenderParams, 'font' | 'charsetPreset' | 'custo
   return JSON.stringify([p.font, p.charsetPreset, custom, p.lineHeight]);
 }
 
-/** Read only by the compose pass. */
-const COMPOSE_ONLY = new Set<keyof RenderParams>(['halftoneAngle', 'halftoneShape', 'shadowInk']);
+/** Read only by the compose pass and the display effects after it. */
+const COMPOSE_ONLY = new Set<keyof RenderParams>(['halftoneAngle', 'halftoneShape', 'shadowInk', 'bloom', 'bloomRadius', 'scanlines', 'curvature', 'persistence']);
 
 /**
  * True when the per-cell analysis must re-run. The caller also resets the temporal history then:

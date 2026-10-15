@@ -72,6 +72,18 @@ export interface RenderParams {
   edges: boolean;
   /** Edge detection threshold 0..1 (higher = fewer, stronger edges). */
   edgeThreshold: number;
+
+  // Display effects (§10): a post pass over the composed output. 0 turns each one off.
+  /** Glow from glyphs brighter than the paper, 0..1. */
+  bloom: number;
+  /** How far the glow reaches, 0..1 (used only with bloom). */
+  bloomRadius: number;
+  /** Scanline strength 0..1: dark lines between the beams, a fixed number per text row. */
+  scanlines: number;
+  /** CRT curvature 0..1: barrel distortion with a vignette and rounded corners. */
+  curvature: number;
+  /** Phosphor afterglow time constant in ms (GIF / video / camera only). */
+  persistence: number;
 }
 
 export const DEFAULT_PARAMS: RenderParams = {
@@ -99,6 +111,11 @@ export const DEFAULT_PARAMS: RenderParams = {
   stability: 0.5,
   edges: false,
   edgeThreshold: 0.5,
+  bloom: 0,
+  bloomRadius: 0.5,
+  scanlines: 0,
+  curvature: 0,
+  persistence: 0,
 };
 
 export interface CellGeometry {

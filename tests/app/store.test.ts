@@ -58,6 +58,22 @@ describe('restoring persisted state', () => {
     expect(sanitizeParams({ edges: 1, edgeThreshold: Number.NaN }, base)).toMatchObject({ edges: base.edges, edgeThreshold: base.edgeThreshold });
     expect(sanitizeParams({ edgeThreshold: -2 }, base).edgeThreshold).toBe(0);
   });
+
+  it('starts with every display effect off and validates them like every other parameter', () => {
+    const base = defaultParams();
+    expect(base).toMatchObject({ bloom: 0, scanlines: 0, curvature: 0, persistence: 0 });
+    expect(sanitizeParams({ bloom: 0.456, scanlines: 3, curvature: -1, persistence: 123, bloomRadius: '0.2' }, base)).toMatchObject({
+      bloom: 0.46,
+      scanlines: 1,
+      curvature: 0,
+      persistence: 120,
+      bloomRadius: base.bloomRadius,
+    });
+    // Settings stored by a build without display effects restore with them off.
+    const { bloom: _b, bloomRadius: _r, scanlines: _s, curvature: _c, persistence: _p, ...older } = { ...base, contrast: 1.2 };
+    expect(loadParams(older)).toEqual({ ...base, contrast: 1.2 });
+    expect(loadUserPresets([{ name: 'Old', params: older }])[0].params).toEqual({ ...base, contrast: 1.2 });
+  });
 });
 
 describe('undo announcements', () => {

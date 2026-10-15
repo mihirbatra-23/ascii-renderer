@@ -13,6 +13,13 @@ describe('settings links', () => {
     expect(decodeSettings(payload)).toEqual(params);
   });
 
+  it('round-trips the display effects; a link without them leaves them off', () => {
+    const params = { ...defaults, bloom: 0.45, bloomRadius: 0.7, scanlines: 0.3, curvature: 0.25, persistence: 150 };
+    expect(decodeSettings(encodeSettings(params))).toEqual(params);
+    const older = Buffer.from(JSON.stringify({ v: 1, p: { gamma: 0.8 } })).toString('base64url');
+    expect(decodeSettings(older)).toMatchObject({ gamma: 0.8, bloom: 0, scanlines: 0, curvature: 0, persistence: 0 });
+  });
+
   it('carries only what differs from the defaults', () => {
     const payload = encodeSettings({ ...defaults, gamma: 0.8 });
     const json = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));

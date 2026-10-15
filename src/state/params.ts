@@ -128,6 +128,8 @@ export type ParamSection = keyof typeof PARAM_SECTIONS;
  *   Soft photo      Ramp over the evenly stepped short set: smooth tone; full ASCII in Ramp is
  *                   letter noise, and dither above 0.08 printed a dot lattice over black
  *   Braille dots    contrast 1.1: at 1.2 ⣿ filled 30% of a sunlit photo and blew the highlights
+ *   CRT terminal    amber phosphor on a warm black, every display effect near the middle of its
+ *                   slider (green read as a period piece, white as the default look with effects)
  */
 export const BUILTIN_PRESETS: readonly { name: string; params: Partial<RenderParams> }[] = [
   {
@@ -144,6 +146,10 @@ export const BUILTIN_PRESETS: readonly { name: string; params: Partial<RenderPar
     params: { mode: 'halftone', halftoneShape: 'round', halftoneAngle: 45, contrast: 1.15, colorMode: 'duotone' },
   },
   { name: 'Teletext', params: { mode: 'blocks', columns: 80, ditherPattern: 'ordered', colorMode: 'source', contrast: 1.2 } },
+  {
+    name: 'CRT terminal',
+    params: { mode: 'shape', colorMode: 'mono', ink: '#ffc070', paper: '#0b0806', bloom: 0.45, bloomRadius: 0.5, scanlines: 0.55, curvature: 0.4, persistence: 120 },
+  },
 ];
 
 const ENUMS: Partial<Record<ParamKey, readonly string[]>> = {

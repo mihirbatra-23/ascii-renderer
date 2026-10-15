@@ -11,6 +11,8 @@
  *                                                        video: every Player.onFrame frame
  *   engine.render(viewport) / engine.snapshot() / export*(engine | snapshot, ...)
  *   after an animated export: engine.resetHistory(); await player.seek(player.currentTime)
+ *
+ * `effects()` checks display effects (ALGORITHM §10) in the files: PNG, GIF, MP4 and WebM.
  */
 import { decompressFrames, parseGIF } from 'gifuct-js';
 import { ALL_FORMATS, BlobSource, CanvasSink, EncodedPacketSink, Input } from 'mediabunny';
@@ -30,6 +32,7 @@ import { createPlayer, loadMedia, sampleFramesForLevels, type LoadedAnimation, t
 import {
   animationFrames,
   animationSamples,
+  animationSpans,
   videoFrames,
   estimateExport,
   evenSize,
@@ -206,6 +209,67 @@ async function probeVideo(blob: Blob) {
   }
 }
 
+/** A decoded image's RGBA as stored in the file (no colour conversion). */
+async function imageRgba(blob: Blob): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return { width: canvas.width, height: canvas.height, data: ctx.getImageData(0, 0, canvas.width, canvas.height).data };
+}
+
+/** Every frame of a GIF as shown (each frame drawn over the one before, as disposal 1 says). */
+async function gifFrames(blob: Blob): Promise<Uint8ClampedArray[]> {
+  const parsed = parseGIF(await blob.arrayBuffer());
+  const { width, height } = parsed.lsd;
+  const screen = new Uint8ClampedArray(width * height * 4);
+  const out: Uint8ClampedArray[] = [];
+  for (const f of decompressFrames(parsed, true)) {
+    const { left, top, width: w, height: h } = f.dims;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (f.patch[i + 3] === 0) continue;
+        screen.set(f.patch.subarray(i, i + 4), ((top + y) * width + left + x) * 4);
+      }
+    }
+    out.push(screen.slice());
+  }
+  return out;
+}
+
+/** The first `count` frames of a video file, decoded, as RGBA. */
+async function videoFramesRgba(blob: Blob, count: number): Promise<Uint8ClampedArray[]> {
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error('no video track');
+    const out: Uint8ClampedArray[] = [];
+    for await (const { canvas } of new CanvasSink(track, { decoderOptions: { hardwareAcceleration: 'prefer-software' } }).canvases()) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+      out.push(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+      if (out.length >= count) break;
+    }
+    return out;
+  } finally {
+    input.dispose();
+  }
+}
+
+/** Mean absolute difference of the colour channels of two RGBA images of one size. */
+function meanDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let total = 0;
+  for (let i = 0; i < a.length; i += 4) total += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+  return total / ((a.length / 4) * 3);
+}
+
+function bytesDiffer(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+  return n + Math.abs(a.length - b.length);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -339,6 +403,95 @@ const harness = {
       engine.dispose();
       media.dispose();
     }
+  },
+
+  /**
+   * Display effects in the files (§10). PNG: the file is the engine's raster with the effects, byte
+   * for byte, and differs from the plain export. GIF (Source colour, so both palettes are adaptive):
+   * persistence leaves the first frame alone (a fresh afterglow at the first exported frame), then
+   * trails, and two exports are byte-identical. MP4 / WebM: decoded frames with the effects differ
+   * from the plain export's, and with persistence alone the first frame is the plain one.
+   */
+  async effects() {
+    const fx = { bloom: 0.5, scanlines: 0.5, curvature: 0.5 };
+    const still = await fetchMedia('/tests/fixtures/torus_450.png');
+    if (still.kind !== 'image') throw new Error('torus is a still');
+    const engine = await startEngine('webgl2', {});
+    let png;
+    try {
+      await applyLevels(engine, still);
+      engine.setSource(still.bitmap, sourceInfo(still));
+      const plain = await imageRgba((await exportPng(engine, { scale: 2, margin: 0, transparentBackground: false })).blob);
+      await engine.setParams({ ...DEFAULT_PARAMS, ...fx });
+      const file = await imageRgba((await exportPng(engine, { scale: 2, margin: 0, transparentBackground: false })).blob);
+      const raster = await engine.readRaster({ scale: 2, transparentBackground: false });
+      png = { size: [file.width, file.height], rasterSize: [raster.width, raster.height], differsFromRaster: bytesDiffer(file.data, raster.data), meanDiffVsPlain: meanDiff(file.data, plain.data) };
+    } finally {
+      engine.dispose();
+      still.dispose();
+    }
+
+    const anim = await fetchMedia('/tests/fixtures/long_200_frames.gif');
+    if (anim.kind !== 'animation') throw new Error('not an animation');
+    const range = { startSec: 0, endSec: 1 };
+    const gifOf = async (patch: Partial<RenderParams>) => {
+      const params = { ...DEFAULT_PARAMS, colorMode: 'source' as const, ...patch };
+      const e = await startEngine('webgl2', params);
+      try {
+        await applyLevels(e, anim);
+        e.setSource(await anim.getFrame(0), sourceInfo(anim));
+        const frameCount = animationSpans(anim.durations, range).length;
+        return (await exportGif(e, animationFrames(anim, range), { scale: 1, margin: 0, frameCount, paletteSamples: animationSamples(anim, range), params })).blob;
+      } finally {
+        e.dispose();
+      }
+    };
+    let gif;
+    try {
+      const plain = await gifFrames(await gifOf({}));
+      const trailsBlob = await gifOf({ persistence: 200 });
+      const trails = await gifFrames(trailsBlob);
+      const again = new Uint8Array(await (await gifOf({ persistence: 200 })).arrayBuffer());
+      const effects = await gifFrames(await gifOf(fx));
+      gif = {
+        frames: trails.length,
+        firstFrameDiffers: bytesDiffer(plain[0], trails[0]),
+        laterMeanDiff: trails.slice(1).map((f, i) => meanDiff(f, plain[i + 1])),
+        deterministic: bytesDiffer(new Uint8Array(await trailsBlob.arrayBuffer()), again) === 0,
+        effectsMeanDiff: meanDiff(effects[0], plain[0]),
+      };
+    } finally {
+      anim.dispose();
+    }
+
+    const video = await fetchMedia('/tests/fixtures/testsrc2_4s.mp4');
+    if (video.kind !== 'video') throw new Error('not a video');
+    const videoOf = async (format: 'mp4' | 'webm', patch: Partial<RenderParams>) => {
+      const e = await startEngine('webgl2', { ...DEFAULT_PARAMS, ...patch });
+      try {
+        await applyLevels(e, video);
+        const result = await exportVideo(e, video, { format, scale: 1, margin: 0, transparentBackground: false, startSec: 0, endSec: 0.5, includeAudio: false });
+        return videoFramesRgba(result.blob, 8);
+      } finally {
+        e.dispose();
+      }
+    };
+    const out: Record<string, { effectsMeanDiff: number; persistenceFirst: number; persistenceLater: number }> = {};
+    try {
+      for (const format of ['mp4', 'webm'] as const) {
+        const plain = await videoOf(format, {});
+        const withFx = await videoOf(format, fx);
+        const trails = await videoOf(format, { persistence: 200 });
+        out[format] = {
+          effectsMeanDiff: meanDiff(withFx[0], plain[0]),
+          persistenceFirst: meanDiff(trails[0], plain[0]),
+          persistenceLater: Math.max(...trails.slice(1).map((f, i) => meanDiff(f, plain[i + 1]))),
+        };
+      }
+    } finally {
+      video.dispose();
+    }
+    return { png, gif, video: out };
   },
 
   /** Animation: player → engine, then GIF export with the source's delays and loop count. */

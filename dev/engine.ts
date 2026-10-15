@@ -6,6 +6,8 @@
  *   - exact raster sizes, preview = export at integer zoom, context loss / restore, the CPU
  *     fallback engine, GPU-synchronised timings and real-time video playback
  *   - readRaster, probe, getTimings, warmup, releaseSource, compare with ramp, the minified preview
+ *   - display effects (§10): GPU vs the CPU reference fed the GPU's own pictures, the afterglow over
+ *     a moving clip, tiled exports without seams, the split view
  */
 import { DEFAULT_PARAMS, type GridSnapshot, type Levels, type RenderParams, type Viewport } from '../src/engine/types';
 import { GlEngine, type FrameProfile } from '../src/engine/gl/renderer';
@@ -20,6 +22,7 @@ import { AFFECTS, buildRectTaps } from '../src/engine/layout';
 import { threshold, toneDither, toneNoise } from '../src/engine/dither';
 import { createQuery, glyphDistance, prepareQuery } from '../src/engine/match';
 import { BRAILLE_BITS, QUADRANT_CHARS } from '../src/engine/charsets';
+import { afterglowDecay, bloomCpu, displayCpu, effectSettings, foldAfterglow, type Rgba8Image } from '../src/engine/effects';
 
 const FIXTURES = [
   'torus_450.png',
@@ -96,8 +99,13 @@ async function loadBlob(blob: Blob): Promise<{ width: number; height: number }> 
 }
 
 async function loadFixture(name: string): Promise<{ width: number; height: number }> {
-  const res = await fetch(`/tests/fixtures/${name}`);
-  if (!res.ok) throw new Error(`Fixture ${name}: HTTP ${res.status}`);
+  return loadUrl(`/tests/fixtures/${name}`);
+}
+
+/** Any image the dev server serves (e.g. /samples/torus.png). */
+async function loadUrl(url: string): Promise<{ width: number; height: number }> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return loadBlob(await res.blob());
 }
 
@@ -120,9 +128,9 @@ async function loadVideo(blob: Blob): Promise<{ width: number; height: number }>
   // At 'loadeddata' the first frame may not be uploadable yet; it is once it has been presented.
   let presented: () => void = () => {};
   const firstFrame = new Promise<void>((resolve) => (presented = resolve));
-  const onFrame = () => {
+  const onFrame = (_now: number, meta: VideoFrameCallbackMetadata) => {
     if (video !== v) return;
-    engine.setSource(v, info);
+    engine.setSource(v, { ...info, time: meta.mediaTime });
     dirty = true;
     presented();
     v.requestVideoFrameCallback(onFrame);
@@ -1007,6 +1015,227 @@ async function cpuGridCheck(width: number, height: number, columns: number, patc
 }
 
 // ------------------------------------------------------------------------------------------------
+// Display effects (§10)
+
+const EFFECTS_OFF: Partial<RenderParams> = { bloom: 0, scanlines: 0, curvature: 0, persistence: 0 };
+
+interface PixelDiff {
+  /** Largest |GPU − CPU| over the colour channels (pixels with alpha ≥ 32) and alpha. */
+  maxDiff: number;
+  /** Share of channels within ±1 and ±2. */
+  within1: number;
+  within2: number;
+  pixels: number;
+  /** Pixels the effects changed (GPU with effects vs the picture without them): they did something. */
+  changed: number;
+}
+
+function diffPixels(gpu: ArrayLike<number>, cpu: ArrayLike<number>, before: ArrayLike<number>): PixelDiff {
+  let maxDiff = 0;
+  let n1 = 0;
+  let n2 = 0;
+  let n = 0;
+  let changed = 0;
+  for (let i = 0; i < gpu.length; i += 4) {
+    if (gpu[i] !== before[i] || gpu[i + 1] !== before[i + 1] || gpu[i + 2] !== before[i + 2] || gpu[i + 3] !== before[i + 3]) changed++;
+    // A colour under alpha this low is mostly rounding; alpha itself is always compared.
+    for (let c = gpu[i + 3] >= 32 ? 0 : 3; c < 4; c++) {
+      const d = Math.abs(gpu[i + c] - cpu[i + c]);
+      maxDiff = Math.max(maxDiff, d);
+      if (d <= 1) n1++;
+      if (d <= 2) n2++;
+      n++;
+    }
+  }
+  return { maxDiff, within1: n1 / n, within2: n2 / n, pixels: gpu.length / 4, changed };
+}
+
+/**
+ * GPU display effects vs the CPU reference (effects.ts), fed the GPU's own pictures without effects:
+ * the raster at `scale` (what the display pass resamples) and at scale 1 (the bloom source).
+ */
+async function effectsCheck(patch: Partial<RenderParams>, scale: number, transparent = false, margin = 0): Promise<PixelDiff> {
+  const withFx = { ...params, ...patch };
+  await engine.setParams({ ...withFx, ...EFFECTS_OFF });
+  const image = await engine.readRaster({ scale, transparentBackground: transparent });
+  const frame = await engine.readRaster({ scale: 1, transparentBackground: transparent });
+  const plain = await engine.readRaster({ scale, margin, transparentBackground: transparent });
+  await engine.setParams(withFx);
+  const gpu = await engine.readRaster({ scale, margin, transparentBackground: transparent });
+  const settings = effectSettings(withFx, false);
+  const paper = parseHexColor(withFx.paper);
+  const bloom = settings.glow > 0 ? bloomCpu(frame, 'straight', transparent ? null : paper, settings.spread) : null;
+  const fx = displayCpu({ image, scale, frame: { width: frame.width, height: frame.height, rowHeight: engine.getGeometry().cellH }, settings, paper, transparent, afterglow: null, bloom });
+  // The margin is paper (or transparent), as without effects.
+  const m = margin * scale;
+  const cpu = new Uint8ClampedArray(plain.data);
+  for (let y = 0; y < image.height; y++) cpu.set(fx.subarray(y * image.width * 4, (y + 1) * image.width * 4), ((y + m) * gpu.width + m) * 4);
+  await engine.setParams(params);
+  dirty = true;
+  return diffPixels(gpu.data, cpu, plain.data);
+}
+
+/** A bright square moving 40 px a frame across black (+ a static bar), as an animated frame at `time`. */
+function movingFrame(i: number): ImageBitmap {
+  const c = new OffscreenCanvas(480, 270);
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, 480, 270);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(40 + i * 40, 90, 60, 60);
+  ctx.fillStyle = '#888';
+  ctx.fillRect(0, 220, 480, 20);
+  return c.transferToImageBitmap();
+}
+
+/**
+ * Persistence over a moving clip: GPU frames read as a sequence (`fps`) vs the CPU reference folding
+ * the GPU's own frames without effects. Also reports how bright the trail one step behind the square is.
+ */
+async function afterglowCheck(patch: Partial<RenderParams>, frames: number, fps: number, scale: number): Promise<PixelDiff & { trail: number }> {
+  const withFx = { ...params, ...patch };
+  const run = async (p: RenderParams, sequence: boolean, also1x: boolean) => {
+    await engine.setParams(p);
+    engine.resetHistory();
+    const out: { image: Rgba8Image; frame: Rgba8Image | null }[] = [];
+    for (let i = 0; i < frames; i++) {
+      const bitmap = movingFrame(i);
+      engine.setSource(bitmap, { width: 480, height: 270, animated: true, time: i / fps });
+      const image = await engine.readRaster({ scale, transparentBackground: false, sequence });
+      const frame = also1x ? await engine.readRaster({ scale: 1, transparentBackground: false, sequence }) : null;
+      out.push({ image, frame });
+      bitmap.close();
+    }
+    return out;
+  };
+  const plain = await run({ ...withFx, ...EFFECTS_OFF }, false, true);
+  const gpu = await run(withFx, true, false);
+  const settings = effectSettings(withFx, true);
+  const paper = parseHexColor(withFx.paper);
+  const geometry = engine.getGeometry();
+  let history: Uint8Array | null = null;
+  let cpu: Uint8ClampedArray | null = null;
+  const decay = afterglowDecay(1000 / fps, settings.persistence);
+  for (let i = 0; i < frames; i++) {
+    const frame = plain[i].frame!;
+    const previous: Uint8Array | null = history;
+    history = foldAfterglow(frame, previous, previous ? decay : 0);
+    const bloom = settings.glow > 0 ? bloomCpu({ width: frame.width, height: frame.height, data: history }, 'afterglow', paper, settings.spread) : null;
+    cpu = displayCpu({
+      image: plain[i].image,
+      scale,
+      frame: { width: frame.width, height: frame.height, rowHeight: geometry.cellH },
+      settings,
+      paper,
+      transparent: false,
+      afterglow: previous ? { data: previous, decay } : null,
+      bloom,
+    });
+  }
+  const last = gpu[frames - 1].image;
+  // The square one step back: lit only by the afterglow.
+  const grid = engine.getGrid();
+  const sx = ((40 + (frames - 2) * 40 + 30) / 480) * grid.cols * geometry.cellW * scale;
+  const sy = (120 / 270) * grid.rows * geometry.cellH * scale;
+  let trail = 0;
+  for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) trail = Math.max(trail, last.data[((Math.round(sy) + dy) * last.width + Math.round(sx) + dx) * 4]);
+  await engine.setParams(params);
+  engine.resetHistory();
+  if (still) engine.setSource(still, { width: still.width, height: still.height, animated: false });
+  dirty = true;
+  return { ...diffPixels(last.data, cpu!, plain[frames - 1].image.data), trail };
+}
+
+/**
+ * The same export read with three tile layouts (the default, odd 997 px tiles, and one tile when the
+ * device allows): with bloom and curvature reaching across tile edges, every layout must give the
+ * same pixels, byte for byte.
+ */
+async function tileSeamCheck(scale: number, margin = 0): Promise<{ width: number; height: number; differing: number[]; tilesPerRow: number[] }> {
+  const options = { scale, margin, transparentBackground: false };
+  const reference = await engine.readRaster(options);
+  const out: number[] = [];
+  const tilesPerRow: number[] = [Math.ceil(reference.width / 2048)];
+  for (const edge of [997, engine.maxRasterSize]) {
+    engine.tileEdge = edge;
+    try {
+      const got = await engine.readRaster(options);
+      let differing = 0;
+      for (let i = 0; i < got.data.length; i++) if (got.data[i] !== reference.data[i]) differing++;
+      out.push(differing);
+      tilesPerRow.push(Math.ceil(reference.width / Math.min(edge, reference.width)));
+    } finally {
+      engine.tileEdge = null;
+    }
+  }
+  return { width: reference.width, height: reference.height, differing: out, tilesPerRow };
+}
+
+/**
+ * Split view with effects at an exact zoom: left of the split the source exactly as without effects,
+ * right of it the render with them (each checked against a plain preview).
+ */
+async function effectsSplitCheck(patch: Partial<RenderParams>): Promise<{ leftDiffering: number; rightDiffering: number; pixels: number }> {
+  const grid = engine.getGrid();
+  const geometry = engine.getGeometry();
+  const vp = (o: Partial<Viewport>) => viewport({ width: grid.cols * geometry.cellW + 64, height: grid.rows * geometry.cellH + 64, devicePixelRatio: 1, zoom: 1, showSource: false, compareWith: 'source', ...o });
+  await engine.setParams({ ...params, ...EFFECTS_OFF });
+  const plainSplit = engine.readPreview(vp({ compare: 0.5 }));
+  await engine.setParams({ ...params, ...patch });
+  const fx = engine.readPreview(vp({ compare: null }));
+  const fxSplit = engine.readPreview(vp({ compare: 0.5 }));
+  await engine.setParams(params);
+  const { width, height } = fxSplit;
+  const cut = width / 2;
+  let leftDiffering = 0;
+  let rightDiffering = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const ref = x + 0.5 < cut ? plainSplit.rgba : fx.rgba;
+      if (ref[i] !== fxSplit.rgba[i] || ref[i + 1] !== fxSplit.rgba[i + 1] || ref[i + 2] !== fxSplit.rgba[i + 2]) {
+        if (x + 0.5 < cut) leftDiffering++;
+        else rightDiffering++;
+      }
+    }
+  }
+  dirty = true;
+  return { leftDiffering, rightDiffering, pixels: width * height };
+}
+
+/**
+ * The CPU fallback with display effects: sizes, that the effects apply (vs its own picture without
+ * them) and how close it comes to the GPU (their glyph rasterisers differ, so this is a mean).
+ */
+async function cpuEffectsCheck(patch: Partial<RenderParams>, scale: number): Promise<{ size: [number, number]; expected: [number, number]; changed: number; meanDiffVsGpu: number; renderMs: number }> {
+  if (!still) throw new Error('Load a still first');
+  const p = { ...params, ...patch };
+  const cpu = new CpuEngine();
+  await cpu.setParams({ ...p, ...EFFECTS_OFF });
+  cpu.setSource(still, { width: still.width, height: still.height, animated: false });
+  cpu.setLevels(levels);
+  const plain = await cpu.readRaster({ scale, margin: 2, transparentBackground: false });
+  await cpu.setParams(p);
+  const t0 = performance.now();
+  cpu.render(viewport());
+  const renderMs = performance.now() - t0;
+  const withFx = await cpu.readRaster({ scale, margin: 2, transparentBackground: false });
+  await engine.setParams(p);
+  const gpu = await engine.readRaster({ scale, margin: 2, transparentBackground: false });
+  await engine.setParams(params);
+  let changed = 0;
+  let total = 0;
+  for (let i = 0; i < withFx.data.length; i += 4) {
+    if (withFx.data[i] !== plain.data[i] || withFx.data[i + 1] !== plain.data[i + 1] || withFx.data[i + 2] !== plain.data[i + 2]) changed++;
+    for (let c = 0; c < 3; c++) total += Math.abs(withFx.data[i + c] - gpu.data[i + c]);
+  }
+  const e = rasterSize(cpu.getGrid(), cpu.getGeometry(), { scale, margin: 2 });
+  cpu.dispose();
+  dirty = true;
+  return { size: [withFx.width, withFx.height], expected: [e.width, e.height], changed, meanDiffVsGpu: total / ((withFx.data.length / 4) * 3), renderMs };
+}
+
+// ------------------------------------------------------------------------------------------------
 // Images out
 
 async function canvasBase64(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<string> {
@@ -1166,6 +1395,7 @@ const harness = {
   loadChosenFile,
   gpuInfo: () => engine.gpuInfo(),
   loadFixture,
+  loadUrl,
   setParams,
   render: () => engine.render(viewport()),
   compare: compareToCpu,
@@ -1190,6 +1420,11 @@ const harness = {
   compareRampCheck,
   minifiedCheck,
   cpuGridCheck,
+  effectsCheck,
+  afterglowCheck,
+  tileSeamCheck,
+  effectsSplitCheck,
+  cpuEffectsCheck,
   setView: (v: { zoom?: Viewport['zoom']; compare?: number | null; compareWith?: Viewport['compareWith']; showSource?: boolean }) => {
     if (v.zoom !== undefined) zoom = v.zoom;
     if (v.compare !== undefined) compare = v.compare;

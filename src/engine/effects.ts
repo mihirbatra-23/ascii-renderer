@@ -17,6 +17,7 @@
  *                                        edge and the vignette
  *   afterglowDecay(dtMs, tauMs)          persistence: exp(−Δt / τ)
  *   AfterglowClock                       which frames a persistence history holds (both engines)
+ *   bloomShare(brightness), BLOOM_THRESHOLD, BLOOM_KNEE   how much of a pixel's light glows
  *   bloomLevels(w, h), DOWNSAMPLE_KERNEL, UPSAMPLE_EVEN, UPSAMPLE_ODD, bloomNorm(levels, spread)
  *   srgbToLinear(c), linearToSrgb(l), AFTERGLOW_ROUNDING
  *   CPU reference: foldAfterglow, bloomCpu, displayCpu
@@ -32,9 +33,16 @@ export const SCANLINES_PER_ROW = 3;
 /** Darkening between the beams at scanlines = 1. */
 const SCANLINE_DEPTH = 0.75;
 /** Glow gain at bloom = 1. */
-const BLOOM_GAIN = 1.6;
+const BLOOM_GAIN = 1.2;
 /** Weight of each wider bloom level at radius 0 and 1. */
-const SPREAD = [0.25, 0.8] as const;
+const SPREAD = [0.15, 0.7] as const;
+/**
+ * Light above the paper glows in full only above this brightness (linear, its brightest channel),
+ * through a soft knee this wide, so bright glyphs glow while dim ones and a page dense with faint
+ * glyphs stay crisp.
+ */
+export const BLOOM_THRESHOLD = 0.2;
+export const BLOOM_KNEE = 0.15;
 /** Barrel distortion k at curvature = 1. */
 const CURVE_MAX = 0.24;
 /** Corner radius as a share of the half diagonal, at a trace of curvature and at 1. */
@@ -288,6 +296,12 @@ export const DOWNSAMPLE_KERNEL: Float32Array = (() => {
 export const UPSAMPLE_EVEN = [1 / 16, 5 / 16, 7 / 16, 3 / 16] as const;
 export const UPSAMPLE_ODD = [3 / 16, 7 / 16, 5 / 16, 1 / 16] as const;
 
+/** The share of a pixel's light above the paper that glows, from its brightest channel (BLOOM_THRESHOLD). */
+export function bloomShare(brightness: number): number {
+  const knee = Math.min(2 * BLOOM_KNEE, Math.max(0, brightness - BLOOM_THRESHOLD + BLOOM_KNEE));
+  return Math.max((knee * knee) / (4 * BLOOM_KNEE), brightness - BLOOM_THRESHOLD) / Math.max(brightness, 1e-4);
+}
+
 /** U₁ = D₁ + s·(D₂ + s·(…)): a flat glow source comes out multiplied by this sum, which the display pass divides out. */
 export function bloomNorm(levels: number, spread: number): number {
   let n = 0;
@@ -367,6 +381,8 @@ export function bloomCpu(source: Rgba8Image, encoding: 'straight' | 'afterglow',
   for (let i = 0; i < n * 4; i += 4) {
     const a = encoding === 'straight' ? source.data[i + 3] / 255 : 1;
     for (let c = 0; c < 3; c++) glow[i + c] = Math.max(SRGB8[source.data[i + c]] * a - pl[c], 0);
+    const share = bloomShare(Math.max(glow[i], glow[i + 1], glow[i + 2]));
+    for (let c = 0; c < 3; c++) glow[i + c] *= share;
   }
   const down: Float32Array[] = [];
   let prev = glow;

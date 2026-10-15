@@ -10,7 +10,7 @@
  *   fx-up       bloom level i: its downsample plus spread × the tent-upsampled level i + 1
  *   fx-display  the display pass: curvature, afterglow, scanlines, glow, vignette and the screen edge
  */
-import { AFTERGLOW_ROUNDING, DOWNSAMPLE_KERNEL, SCANLINES_PER_ROW, UPSAMPLE_EVEN, UPSAMPLE_ODD } from '../effects';
+import { AFTERGLOW_ROUNDING, BLOOM_KNEE, BLOOM_THRESHOLD, DOWNSAMPLE_KERNEL, SCANLINES_PER_ROW, UPSAMPLE_EVEN, UPSAMPLE_ODD } from '../effects';
 
 const glf = (v: number): string => {
   const s = String(v);
@@ -79,10 +79,14 @@ out vec4 oColor;
 
 const float K[36] = float[36](${list(DOWNSAMPLE_KERNEL)});
 
+/** effects.ts bloomCpu: the light above the paper, the part of it that glows (bloomShare). */
 vec3 glowOf(vec4 t) {
   if (uInput == 2) return t.rgb;
   vec3 c = uInput == 0 ? toLinear(t.rgb) * t.a : toLinear(t.rgb);
-  return max(c - uPaper, vec3(0.0));
+  vec3 x = max(c - uPaper, vec3(0.0));
+  float br = max(max(x.r, x.g), x.b);
+  float knee = clamp(br - ${glf(BLOOM_THRESHOLD - BLOOM_KNEE)}, 0.0, ${glf(2 * BLOOM_KNEE)});
+  return x * (max(knee * knee / ${glf(4 * BLOOM_KNEE)}, br - ${glf(BLOOM_THRESHOLD)}) / max(br, 1e-4));
 }
 
 void main() {

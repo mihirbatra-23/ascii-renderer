@@ -7,6 +7,7 @@ import {
   bloomCpu,
   bloomLevels,
   bloomNorm,
+  bloomShare,
   displayCpu,
   DOWNSAMPLE_KERNEL,
   effectSettings,
@@ -183,7 +184,17 @@ describe('§10 bloom', () => {
     const flat = bloomCpu(frame(64, 48, [0, 0, 0], undefined), 'straight', [0, 0, 0], 0.7);
     expect(flat).not.toBeNull();
     const grey = bloomCpu(frame(64, 48, [128, 128, 128]), 'straight', [0, 0, 0], 0.7)!;
-    for (let i = 0; i < grey.data.length; i += 4) expect(grey.data[i] / grey.norm).toBeCloseTo(srgbToLinear(128 / 255), 4);
+    const level = srgbToLinear(128 / 255);
+    for (let i = 0; i < grey.data.length; i += 4) expect(grey.data[i] / grey.norm).toBeCloseTo(level * bloomShare(level), 4);
+  });
+
+  it('lets bright light glow in full and dim light hardly at all, through a soft knee', () => {
+    expect(bloomShare(0)).toBe(0);
+    expect(bloomShare(0.04)).toBe(0);
+    expect(bloomShare(0.1)).toBeGreaterThan(0);
+    expect(bloomShare(0.1)).toBeLessThan(0.1);
+    expect(bloomShare(1)).toBeCloseTo(0.8, 10);
+    for (let b = 0.01; b < 1; b += 0.01) expect(bloomShare(b + 0.01) * (b + 0.01)).toBeGreaterThanOrEqual(bloomShare(b) * b);
   });
 
   it('spreads only the light above the paper, symmetrically, fading with distance', () => {

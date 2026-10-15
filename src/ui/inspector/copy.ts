@@ -64,4 +64,9 @@ export const TIPS = {
   shadowInk: 'Color of the faintest glyphs.',
   ink: 'Glyph color. In Duotone, the color of the densest glyphs.',
   paper: 'Background color.',
+  bloom: 'Spreads a soft glow from glyphs that are brighter than the paper, in their own colors.',
+  bloomRadius: 'How far the glow reaches.',
+  scanlines: 'Darkens fine horizontal lines across the image, three to each row of text.',
+  curvature: 'Bends the image like the glass of a CRT, with a soft vignette and rounded corners.',
+  persistence: 'How long moving glyphs leave a fading afterglow behind them.',
 } as const;

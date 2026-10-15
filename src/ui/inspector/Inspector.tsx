@@ -1,11 +1,12 @@
 /**
  * The Adjust dock (design spec §4.2, §4.3): header with Presets and Reset all, then Mode, Grid,
- * Tone, Motion (GIF / video), Edges (Shape / Ramp), Glyphs, Color and a collapsed Advanced row.
- * Only the controls the current mode uses are shown.
+ * Tone, Motion (GIF / video), Edges (Shape / Ramp), Glyphs, Color, Display and a collapsed
+ * Advanced row. Only the controls the current mode uses are shown.
  *
  * Phones get the same content in the bottom sheet, split by the Adjust / Glyphs / Color tabs:
  * `.db[data-tab]` shows only the sections tagged with the selected tab (shell.css), Mode moves to
- * the strip under the top bar, and Glyphs / Color are always full sections there.
+ * the strip under the top bar, Glyphs / Color are always full sections there, and Display joins
+ * Color, as the rest of the look.
  *
  * Every section subscribes to its own parameters, so a slider drag re-renders one row only.
  */
@@ -14,6 +15,7 @@ import { selectIsAnimated, useStore, type SheetTab } from '../../state/store';
 import { PHONE_QUERY, Tabs, useMediaQuery } from '../kit';
 import { AdvancedSection } from './AdvancedSection';
 import { ColorDisclosure, ColorSection } from './ColorSection';
+import { DisplaySection } from './DisplaySection';
 import { EdgesSection } from './EdgesSection';
 import { GlyphsDisclosure, GlyphsSection } from './GlyphsSection';
 import { GridSection } from './GridSection';
@@ -70,6 +72,7 @@ export default function Inspector() {
         <EdgesSection />
         {collapse ? <GlyphsDisclosure /> : <GlyphsSection />}
         {collapse ? <ColorDisclosure /> : <ColorSection />}
+        <DisplaySection />
         <AdvancedSection />
       </div>
     </>

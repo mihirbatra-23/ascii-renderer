@@ -251,6 +251,8 @@ function wirePlayer(presentation: Presentation, player: Player, engine: Renderer
     // The media time lets persistence fade the afterglow by the time between frames.
     engine.setSource(frame, { ...info, time });
     if (time < lastTime || time - lastTime > CONTINUOUS_SEC) engine.resetHistory();
+    // A frame shown while paused (a step, a seek, the frame a pause lands on) builds no afterglow.
+    else if (!useStore.getState().playback.playing) engine.clearAfterglow?.();
     lastTime = time;
     requestRender();
   });

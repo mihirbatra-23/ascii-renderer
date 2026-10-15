@@ -33,7 +33,7 @@ export const SCANLINES_PER_ROW = 3;
 /** Darkening between the beams at scanlines = 1. */
 const SCANLINE_DEPTH = 0.75;
 /** Glow gain at bloom = 1. */
-const BLOOM_GAIN = 1.2;
+const BLOOM_GAIN = 0.9;
 /** Weight of each wider bloom level at radius 0 and 1. */
 const SPREAD = [0.15, 0.7] as const;
 /**

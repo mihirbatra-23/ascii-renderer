@@ -161,6 +161,10 @@ export class CpuEngine extends EngineBase {
     return { ...grid, ms: this.lastMs };
   }
 
+  clearAfterglow(): void {
+    // The CPU raster has no display effects yet.
+  }
+
   getTimings(): { gpuMs: number | null; cpuMs: number } {
     return { gpuMs: null, cpuMs: this.lastMs };
   }

@@ -152,6 +152,11 @@ export interface SourceInfo {
   height: number;
   /** True for GIF / video frames: enables temporal stability (§8). */
   animated: boolean;
+  /**
+   * Media time of the frame in seconds. Persistence (§10) fades the afterglow by the time between
+   * frames; an animated frame without one, or one earlier than the last, starts a fresh afterglow.
+   */
+  time?: number;
 }
 
 export interface Levels {
@@ -207,6 +212,12 @@ export interface RasterOptions {
   /** Margin in scale-1 px around the grid (default 0). */
   margin?: number;
   transparentBackground: boolean;
+  /**
+   * A frame of a sequence (GIF, video, a recording): persistence (§10) carries the afterglow of the
+   * frames rendered since resetHistory(), as the preview does. Otherwise (default) the frame starts
+   * from a fresh afterglow, so a single frame exports the same whatever was shown before it.
+   */
+  sequence?: boolean;
 }
 
 export interface AsciiEngine {
@@ -220,6 +231,11 @@ export interface AsciiEngine {
   setLevels(levels: Levels): void;
   /** Forget temporal history (call on seek / new media). */
   resetHistory(): void;
+  /**
+   * Drop the afterglow of earlier frames (persistence, §10) but keep the §8 history: call when
+   * playback pauses, so a paused frame looks as its still export does.
+   */
+  clearAfterglow?(): void;
   getGrid(): GridSize;
   getGeometry(): CellGeometry;
   /** Run analysis if anything changed, then draw the preview for the viewport. */

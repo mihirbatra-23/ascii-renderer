@@ -11,6 +11,9 @@
  *           view's ramp render
  *   pass 3  compose into the preview canvas (Viewport) or into export tiles at an exact scale; a
  *           preview below zoom 0.75 is composed at scale 1 and box-filtered onto the canvas
+ *   pass 4  display effects (§10, only while one is on): the frame is also composed at scale 1 for
+ *           the afterglow and the bloom chain, and pass 3 draws into a scratch region that the
+ *           display pass resamples into the canvas or the export tile (./display.ts)
  *
  * Passes 1–2 run only when the source, params or levels changed; viewport changes only compose.
  * Glyph data (vectors, taps, atlases) is rebuilt only when the font, charset or line height change.
@@ -27,6 +30,7 @@ import { toneConstants } from '../tone';
 import { parseHexColor } from '../color';
 import { cellCharOf, FIT_KEEP, THRESHOLD_KEEP, toSnapshot } from '../cpu';
 import { EDGE_KEEP, edgeSetup } from '../edges';
+import { effectSettings, effectsActive, warpBounds, type EffectSettings } from '../effects';
 import type { AnalysisSetup } from '../setup';
 import { createFramebuffer, createTexture, TEX, type GL } from './gl';
 import { composeKindOf, LIGHTNESS_MAX_FOOT, PRESENT_MAX_FOOT, PROGRAM_KEYS, QUADRANT_MAX_FOOT, specialisedCellKey, type ProgramKey } from './shaders';
@@ -37,6 +41,7 @@ import { layoutView, type ViewLayout } from './view';
 import { createRasterCanvas } from './frame';
 import { checkRaster, EngineBase } from './base';
 import type { GlyphState } from './glyphs';
+import { GpuEffects, type EffectFrame, type EffectState } from './display';
 
 const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
   alpha: true,
@@ -48,7 +53,10 @@ const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
   powerPreference: 'high-performance',
 };
 
-/** Export tiles: at most this many px per side and bytes per tile (bounds GPU memory per draw). */
+/**
+ * Export tiles: at most this many px per side and bytes per tile (bounds GPU memory per draw). With
+ * display effects a tile also needs the scratch region it resamples, so tiles are half as large.
+ */
 const EXPORT_TILE_EDGE = 4096;
 const EXPORT_TILE_BYTES = 32 << 20;
 /** readRaster composes and queues the readback of this many bytes per batch before awaiting it. */
@@ -147,11 +155,35 @@ function columnsLeftOf(split: number, width: number): number {
   return Math.min(width, Math.max(0, Math.ceil(split - 0.5)));
 }
 
+/**
+ * The output px a display pass over output rectangle [x0, x1) × [y0, y1) resamples: the frame px it
+ * shows, bent by the curvature (warpBounds), plus the pixel a bilinear sample reaches either side,
+ * within the frame's own output px. Null when the rectangle shows no part of the frame.
+ */
+function readRegion(originX: number, originY: number, zoom: number, frame: EffectFrame, x0: number, y0: number, x1: number, y1: number): { x: number; y: number; width: number; height: number } | null {
+  const fx0 = Math.max(0, (x0 - originX) / zoom);
+  const fy0 = Math.max(0, (y0 - originY) / zoom);
+  const fx1 = Math.min(frame.width, (x1 - originX) / zoom);
+  const fy1 = Math.min(frame.height, (y1 - originY) / zoom);
+  if (!(fx1 > fx0 && fy1 > fy0)) return null;
+  const [bx0, by0, bx1, by1] = warpBounds(fx0, fy0, fx1, fy1, frame, frame.settings.curve);
+  const rx0 = Math.max(Math.floor(originX), Math.floor(originX + bx0 * zoom) - 1);
+  const ry0 = Math.max(Math.floor(originY), Math.floor(originY + by0 * zoom) - 1);
+  const rx1 = Math.min(Math.ceil(originX + frame.width * zoom), Math.ceil(originX + bx1 * zoom) + 1);
+  const ry1 = Math.min(Math.ceil(originY + frame.height * zoom), Math.ceil(originY + by1 * zoom) + 1);
+  return rx1 > rx0 && ry1 > ry0 ? { x: rx0, y: ry0, width: rx1 - rx0, height: ry1 - ry0 } : null;
+}
+
 export class GlEngine extends EngineBase {
   readonly backend = 'webgl2' as const;
   readonly maxRasterSize: number;
   private gpu: GpuResources | null;
   private timer: GpuTimer | null;
+  private fx: GpuEffects | null;
+  /** The preview's display inputs (§10), valid while fx.preview's key says so. */
+  private previewEffectFrame: EffectFrame | null = null;
+  /** Counts setSource calls: each is a new frame for the afterglow track. */
+  private frameSerial = 0;
   private sourceReady = false;
   private analysed = false;
   private historyStale = true;
@@ -166,10 +198,14 @@ export class GlEngine extends EngineBase {
   private lastCpuMs = 0;
   /** Diagnostics: false keeps pass 2 on the uniform-driven programs (both must give the same grid). */
   specialisedPrograms = true;
+  /** Diagnostics: export tiles at most this many px per side (tests vary it to look for seams). */
+  tileEdge: number | null = null;
   private readonly onLost = (e: Event) => {
     e.preventDefault();
     this.gpu = null;
     this.timer = null;
+    this.fx = null;
+    this.previewEffectFrame = null;
     this.analysed = false;
     this.probeData = null;
   };
@@ -196,6 +232,7 @@ export class GlEngine extends EngineBase {
     );
     this.gpu = new GpuResources(gl, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     this.timer = new GpuTimer(gl);
+    this.fx = new GpuEffects(gl, this.gpu);
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
   }
@@ -205,6 +242,7 @@ export class GlEngine extends EngineBase {
     gl.getExtension('EXT_color_buffer_float');
     this.gpu = new GpuResources(gl, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
     this.timer = new GpuTimer(gl);
+    this.fx = new GpuEffects(gl, this.gpu);
     if (this.glyphs) this.gpu.setGlyphData(this.glyphs);
     this.sourceReady = false;
     this.sourceChanged();
@@ -217,6 +255,7 @@ export class GlEngine extends EngineBase {
   }
 
   protected sourceChanged(): void {
+    this.frameSerial++;
     if (!this.gpu || !this.source) return;
     try {
       this.sourceReady = this.gpu.uploadSource(this.source);
@@ -233,12 +272,19 @@ export class GlEngine extends EngineBase {
     if (resetHistory) {
       this.historyStale = true;
       this.compareHistoryStale = true;
+      this.fx?.resetAfterglow();
     }
+  }
+
+  clearAfterglow(): void {
+    this.fx?.clearAfterglow();
   }
 
   protected sourceReleased(): void {
     this.sourceReady = false;
     this.probeData = null;
+    this.previewEffectFrame = null;
+    this.fx?.dispose();
     this.gpu?.releaseSourceMemory();
     // The preview canvas's drawing buffers are as large as the stage; give them back too.
     this.canvas.width = 1;
@@ -506,8 +552,12 @@ export class GlEngine extends EngineBase {
     // Compare with ramp: the render everywhere, then the ramp render left of the split.
     const compareRamp = this.wantCompare && layout.split !== null;
     const ramp: ComposeLayer = { cells: 'compare', mode: 'ramp' };
+    // Display effects apply to the render only; the Source view shows none of them.
+    const settings = layout.split === Infinity ? null : this.effectsOf(this.params!);
+    const effects = settings ? this.previewEffects(settings, transparent) : null;
+    if (!settings) this.releasePreviewEffects();
     if (layout.zoom < MINIFY_BELOW) {
-      this.composeMinified(layout, compareRamp ? ramp : null, transparent);
+      this.composeMinified(layout, compareRamp ? ramp : null, transparent, effects);
       return;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -525,8 +575,130 @@ export class GlEngine extends EngineBase {
       premultiply: true,
       split: compareRamp ? null : layout.split,
     };
+    if (effects) {
+      this.displayPreview(layout, effects);
+      // Left of the split: the source or the ramp render, as without effects.
+      if (layout.split !== null) {
+        const columns = columnsLeftOf(layout.split, layout.width);
+        this.composeScissored(target, compareRamp ? ramp : { cells: 'main', mode: this.params!.mode }, columns, layout.height);
+      }
+      return;
+    }
     this.compose(target);
     if (compareRamp) this.composeScissored(target, ramp, columnsLeftOf(layout.split!, layout.width), layout.height);
+  }
+
+  private releasePreviewEffects(): void {
+    if (!this.previewEffectFrame) return;
+    this.previewEffectFrame = null;
+    this.fx?.releasePreview();
+  }
+
+  /** The display effects `params` turn on for this source (persistence only for GIF / video), or null. */
+  private effectsOf(params: RenderParams): EffectSettings | null {
+    const settings = effectSettings(params, this.info?.animated ?? false);
+    return effectsActive(settings) ? settings : null;
+  }
+
+  /**
+   * The display inputs of `layer` (§10), made in `state`: the frame composed at scale 1, the afterglow
+   * (`history`: the frame is folded into the engine's track and the previous frames' afterglow is
+   * shown; an export with `copy` keeps its own copy of it) and the bloom chain.
+   */
+  private effectFrame(state: EffectState, layer: LayerState, settings: EffectSettings, transparent: boolean, history: boolean, copy: boolean): EffectFrame {
+    const { gl } = this;
+    const fx = this.fx!;
+    const { geometry } = layer.glyphs.setup;
+    const width = layer.cols * geometry.cellW;
+    const height = layer.rows * geometry.cellH;
+    const frame = fx.frameTarget(state, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame.fbo);
+    gl.viewport(0, 0, width, height);
+    this.compose({ zoom: 1, originX: 0, originY: 0, exact: true, fragX: 0, fragY: 0, flipY: false, outsideClear: false, transparent, premultiply: false, split: null }, layer);
+    const paper = parseHexColor(layer.params.paper);
+    let afterglow: EffectFrame['afterglow'] = null;
+    let source = frame;
+    let input: 0 | 1 = 0;
+    if (settings.persistence > 0 && history) {
+      const step = fx.advance(frame, this.frameSerial, this.info?.time, settings.persistence, transparent);
+      if (step) afterglow = { texture: copy ? fx.copyAfterglow(state, step.previous).texture : step.previous.texture, decay: step.decay };
+      source = fx.afterglow!;
+      input = 1;
+    }
+    const bloom = settings.glow > 0 ? fx.bloom(state, source, input, transparent ? null : paper, settings.spread) : null;
+    return { settings, width, height, rowHeight: geometry.cellH, paper, transparent, image: frame.texture, afterglow, bloom };
+  }
+
+  /**
+   * The preview's display inputs, remade only when what they depend on changed: a new analysis (a
+   * frame, an edit), compose settings, the transparent preview, or the afterglow track moving on
+   * (an export or recording reading the same frames). Effect amounts apply in the display pass alone.
+   */
+  private previewEffects(settings: EffectSettings, transparent: boolean): EffectFrame {
+    const fx = this.fx!;
+    const params = this.params!;
+    const { bloom, scanlines: _s, curvature: _c, ...rest } = params;
+    const key = JSON.stringify([this.generation, transparent, bloom > 0, rest]);
+    const state = fx.preview;
+    const tracked = settings.persistence > 0;
+    if (!this.previewEffectFrame || state.key !== key || (tracked && state.trackVersion !== fx.trackVersion)) {
+      if (!tracked) fx.resetAfterglow();
+      const layer = this.liveLayer(this.requireGpu(), { cells: 'main', mode: params.mode });
+      this.previewEffectFrame = this.effectFrame(state, layer, settings, transparent, true, false);
+      state.key = key;
+      state.trackVersion = fx.trackVersion;
+    }
+    return { ...this.previewEffectFrame, settings };
+  }
+
+  /**
+   * Zoom ≥ MINIFY_BELOW with display effects: the render is composed into a scratch region (the
+   * canvas px the display pass resamples, which curvature can reach beyond the canvas), then the
+   * display pass draws the whole canvas from it.
+   */
+  private displayPreview(layout: ViewLayout, effects: EffectFrame): void {
+    const { gl } = this;
+    const fx = this.fx!;
+    const region = readRegion(layout.originX, layout.originY, layout.zoom, effects, 0, 0, layout.width, layout.height);
+    let image = { texture: effects.image, x: 0, y: 0, width: effects.width, height: effects.height };
+    if (region) {
+      const scratch = fx.scratch(region.width, region.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, scratch.fbo);
+      gl.viewport(0, 0, region.width, region.height);
+      this.compose({
+        zoom: layout.zoom,
+        originX: layout.originX,
+        originY: layout.originY,
+        exact: layout.exact,
+        fragX: region.x,
+        fragY: region.y,
+        flipY: false,
+        outsideClear: false,
+        transparent: effects.transparent,
+        premultiply: false,
+        split: null,
+      });
+      image = { texture: scratch.texture, ...region };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, layout.width, layout.height);
+    fx.display({
+      frame: effects,
+      image: image.texture,
+      regionX: image.x,
+      regionY: image.y,
+      imageWidth: image.width,
+      imageHeight: image.height,
+      originX: layout.originX,
+      originY: layout.originY,
+      zoom: layout.zoom,
+      exact: layout.exact,
+      fragX: 0,
+      fragY: this.canvas.height,
+      flipY: true,
+      outsideClear: true,
+      premultiply: true,
+    });
   }
 
   /**
@@ -535,7 +707,7 @@ export class GlEngine extends EngineBase {
    * area average of the export under it, so small glyphs stay legible (trilinear sampling of the
    * 4× atlas blurred them into row bands) and halftone screens do not beat against the pixel grid.
    */
-  private composeMinified(layout: ViewLayout, ramp: ComposeLayer | null, transparent: boolean): void {
+  private composeMinified(layout: ViewLayout, ramp: ComposeLayer | null, transparent: boolean, effects: EffectFrame | null): void {
     const gpu = this.requireGpu();
     const { gl, canvas } = this;
     const { geometry } = this.glyphs!.setup;
@@ -558,7 +730,26 @@ export class GlEngine extends EngineBase {
       premultiply: true,
       split: null,
     };
-    this.compose(exact);
+    // With display effects the raster is the 1× export with them (the frame at scale 1 is their input).
+    if (effects) {
+      this.fx!.display({
+        frame: effects,
+        image: effects.image,
+        regionX: 0,
+        regionY: 0,
+        imageWidth: width,
+        imageHeight: height,
+        originX: 0,
+        originY: 0,
+        zoom: 1,
+        exact: true,
+        fragX: 0,
+        fragY: 0,
+        flipY: false,
+        outsideClear: false,
+        premultiply: true,
+      });
+    } else this.compose(exact);
     if (ramp) this.composeScissored(exact, ramp, columnsLeftOf((layout.split! - layout.originX) / layout.zoom, width), height);
 
     // Mip levels keep each canvas pixel's footprint within PRESENT_MAX_FOOT raster texels.
@@ -743,14 +934,16 @@ export class GlEngine extends EngineBase {
   }
 
   /** Validates options, runs the analysis and returns the exact size and tile plan. */
-  private rasterPlan(options: RasterOptions): RasterPlan {
+  private rasterPlan(options: RasterOptions, effects: boolean): RasterPlan {
     this.requireGpu();
     const { glyphs } = this.requireReady();
     const size = rasterSize(this.getGrid(), glyphs.setup.geometry, { scale: options.scale, margin: options.margin ?? 0 });
     const { scale, margin } = checkRaster(options, size, this.maxRasterSize);
     if (!this.analyse()) throw new Error('The source has no pixels yet (is the video loaded?).');
-    const tileW = Math.min(size.width, EXPORT_TILE_EDGE, this.maxRasterSize);
-    const tileH = Math.min(size.height, EXPORT_TILE_EDGE, this.maxRasterSize, Math.max(1, Math.floor(EXPORT_TILE_BYTES / (tileW * 4))));
+    const share = effects ? 2 : 1;
+    const edge = this.tileEdge ?? EXPORT_TILE_EDGE / share;
+    const tileW = Math.min(size.width, edge, this.maxRasterSize);
+    const tileH = Math.min(size.height, edge, this.maxRasterSize, Math.max(1, Math.floor(EXPORT_TILE_BYTES / share / (tileW * 4))));
     return { ...size, scale, margin, tileW, tileH };
   }
 
@@ -766,6 +959,7 @@ export class GlEngine extends EngineBase {
     y0: number,
     rows: number,
     read: (tx: number, ty: number, tw: number, th: number) => void,
+    effects: EffectFrame | null = null,
   ): void {
     const gpu = this.requireGpu();
     const { gl } = this;
@@ -774,6 +968,12 @@ export class GlEngine extends EngineBase {
       for (let tx = 0; tx < plan.width; tx += plan.tileW) {
         const tw = Math.min(plan.tileW, plan.width - tx);
         const th = Math.min(plan.tileH, y0 + rows - ty);
+        if (effects) {
+          this.displayTile(plan, layer, effects, fbo, tx, ty, tw, th);
+          gl.readBuffer(gl.COLOR_ATTACHMENT0);
+          read(tx, ty, tw, th);
+          continue;
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.viewport(0, 0, tw, th);
         // No flip: framebuffer row 0 is the tile's top row, so readPixels returns rows top-down.
@@ -796,21 +996,78 @@ export class GlEngine extends EngineBase {
     }
   }
 
+  /**
+   * One export tile with display effects: the export px it resamples (curvature reaches beyond the
+   * tile; everything is in the export's own coordinates, so tiles meet without seams) composed into
+   * the scratch, then the display pass into the tile.
+   */
+  private displayTile(plan: RasterPlan, layer: ComposeLayer | LayerState, effects: EffectFrame, fbo: WebGLFramebuffer, tx: number, ty: number, tw: number, th: number): void {
+    const { gl } = this;
+    const fx = this.fx!;
+    const origin = plan.margin * plan.scale;
+    const region = readRegion(origin, origin, plan.scale, effects, tx, ty, tx + tw, ty + th);
+    let image = { texture: effects.image, x: 0, y: 0, width: effects.width, height: effects.height };
+    if (region) {
+      const scratch = fx.scratch(region.width, region.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, scratch.fbo);
+      gl.viewport(0, 0, region.width, region.height);
+      this.compose(
+        { zoom: plan.scale, originX: origin, originY: origin, exact: true, fragX: region.x, fragY: region.y, flipY: false, outsideClear: false, transparent: effects.transparent, premultiply: false, split: null },
+        layer,
+      );
+      image = { texture: scratch.texture, ...region };
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, tw, th);
+    fx.display({
+      frame: effects,
+      image: image.texture,
+      regionX: image.x,
+      regionY: image.y,
+      imageWidth: image.width,
+      imageHeight: image.height,
+      originX: origin,
+      originY: origin,
+      zoom: plan.scale,
+      exact: true,
+      fragX: tx,
+      fragY: ty,
+      flipY: false,
+      outsideClear: false,
+      premultiply: false,
+    });
+  }
+
   renderRaster(options: RasterOptions): HTMLCanvasElement | OffscreenCanvas {
-    const plan = this.rasterPlan(options);
+    const settings = this.params ? this.effectsOf(this.params) : null;
+    const plan = this.rasterPlan(options, !!settings);
     const { gl } = this;
     const data = new Uint8ClampedArray(plan.width * plan.height * 4);
-    // Each tile lands at its place in the full image: rows are plan.width px apart.
-    gl.pixelStorei(gl.PACK_ROW_LENGTH, plan.width);
+    const layer: ComposeLayer = { cells: 'main', mode: this.params!.mode };
+    const fx = this.fx!;
+    const state = settings ? fx.acquire() : null;
     try {
-      this.composeExportRows(plan, { cells: 'main', mode: this.params!.mode }, options.transparentBackground, 0, plan.height, (tx, ty, tw, th) => {
-        gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, data, (ty * plan.width + tx) * 4);
-      });
+      const effects = state ? this.effectFrame(state, this.liveLayer(this.requireGpu(), layer), settings!, options.transparentBackground, !!options.sequence, false) : null;
+      // Each tile lands at its place in the full image: rows are plan.width px apart.
+      gl.pixelStorei(gl.PACK_ROW_LENGTH, plan.width);
+      this.composeExportRows(
+        plan,
+        layer,
+        options.transparentBackground,
+        0,
+        plan.height,
+        (tx, ty, tw, th) => {
+          gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, data, (ty * plan.width + tx) * 4);
+        },
+        effects,
+      );
     } finally {
       gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (state) fx.release(state);
     }
     this.requireGpu().trimExportTarget();
+    fx.trim();
     const { canvas, ctx } = createRasterCanvas(plan.width, plan.height);
     ctx.putImageData(new ImageData(data, plan.width, plan.height), 0, 0);
     return canvas;
@@ -823,7 +1080,8 @@ export class GlEngine extends EngineBase {
    * the call (LayerState), so the user can keep editing, playing or close the file meanwhile.
    */
   async readRaster(options: RasterOptions): Promise<RasterPixels> {
-    const plan = this.rasterPlan(options);
+    const settings = this.params ? this.effectsOf(this.params) : null;
+    const plan = this.rasterPlan(options, !!settings);
     const gpu = this.requireGpu();
     const { gl } = this;
     const { width, height } = plan;
@@ -831,7 +1089,11 @@ export class GlEngine extends EngineBase {
     const data = new Uint8ClampedArray(rowBytes * height);
     const bandRows = plan.tileH * Math.max(1, Math.floor(READ_BATCH_BYTES / (plan.tileH * rowBytes)));
     const frozen = this.freezeLayer(gpu);
+    // The display inputs are made once, from the frozen picture, for every batch.
+    const fx = this.fx!;
+    const state = settings ? fx.acquire() : null;
     try {
+      const effects = state ? this.effectFrame(state, frozen, settings!, options.transparentBackground, !!options.sequence, true) : null;
       for (let y0 = 0; y0 < height; y0 += bandRows) {
         if (this.gpu !== gpu) throw new Error('The GPU was reset during the export. Try again.');
         // New glyphs replace the atlases a frozen layer's glyph indices refer to.
@@ -840,9 +1102,17 @@ export class GlEngine extends EngineBase {
         const buffer = gpu.packBuffers.acquire(rows * rowBytes);
         gl.pixelStorei(gl.PACK_ROW_LENGTH, width);
         try {
-          this.composeExportRows(plan, frozen, options.transparentBackground, y0, rows, (tx, ty, tw, th) => {
-            gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, ((ty - y0) * width + tx) * 4);
-          });
+          this.composeExportRows(
+            plan,
+            frozen,
+            options.transparentBackground,
+            y0,
+            rows,
+            (tx, ty, tw, th) => {
+              gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, ((ty - y0) * width + tx) * 4);
+            },
+            effects,
+          );
         } finally {
           gl.pixelStorei(gl.PACK_ROW_LENGTH, 0);
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -860,8 +1130,10 @@ export class GlEngine extends EngineBase {
       }
     } finally {
       gl.deleteTexture(frozen.cell);
+      if (state && this.fx === fx) fx.release(state);
     }
     this.gpu?.trimExportTarget();
+    this.fx?.trim();
     return { width, height, data };
   }
 
@@ -869,9 +1141,11 @@ export class GlEngine extends EngineBase {
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.timer?.dispose();
+    this.fx?.dispose();
     this.gpu?.dispose();
     this.gpu = null;
     this.timer = null;
+    this.fx = null;
     this.source = null;
     this.probeData = null;
     // Browsers cap live WebGL contexts; give this one back now rather than at garbage collection.

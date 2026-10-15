@@ -27,6 +27,7 @@ export const TEX = {
   R32F: { internalFormat: 0x822e, format: 0x1903, type: 0x1406 },
   RG32F: { internalFormat: 0x8230, format: 0x8227, type: 0x1406 },
   RGBA32F: { internalFormat: 0x8814, format: 0x1908, type: 0x1406 },
+  RGBA16F: { internalFormat: 0x881a, format: 0x1908, type: 0x140b },
   RGBA8: { internalFormat: 0x8058, format: 0x1908, type: 0x1401 },
 } as const satisfies Record<string, TextureFormat>;
 

@@ -16,6 +16,7 @@
  *   LIGHTNESS_MAX_FOOT, QUADRANT_MAX_FOOT, PRESENT_MAX_FOOT  above these reductions the
  *                                 resamplers read mip levels
  *   ComposeKind, composeKindOf(mode)
+ * The display-effect passes (fx-*) are in ./displayShaders.ts.
  */
 import type { RenderMode } from '../types';
 import { AFFECTS, buildRectTaps, buildTapTables, type TapTable } from '../layout';
@@ -23,6 +24,7 @@ import { BRAILLE_BITS, MAX_GLYPHS } from '../charsets';
 import { bayer8 } from '../dither';
 import { SHAPE_MIN, SHAPE_TAU } from '../match';
 import { EDGE_COHERENCE, edgeKernels } from '../edges';
+import { DISPLAY_PROGRAM_KEYS, displaySource, type DisplayProgramKey } from './displayShaders';
 
 /** A GLSL float literal that round-trips the JS number. */
 const glf = (v: number): string => {
@@ -1137,7 +1139,8 @@ export type ProgramKey =
   | `cell:${RenderMode}:${number}x${number}`
   | `compose:${ComposeKind}`
   | 'present'
-  | 'copy-source';
+  | 'copy-source'
+  | DisplayProgramKey;
 
 export function specialisedCellKey(mode: RenderMode, sw: number, sh: number): ProgramKey {
   return `cell:${mode}:${sw}x${sh}`;
@@ -1155,6 +1158,7 @@ export const PROGRAM_KEYS: readonly ProgramKey[] = [
   'present',
   'edge-blur',
   'edge-dog',
+  ...DISPLAY_PROGRAM_KEYS,
 ];
 
 export function fragmentSource(key: ProgramKey): string {
@@ -1172,6 +1176,11 @@ export function fragmentSource(key: ProgramKey): string {
     case 'copy-source':
       // Diagnostics: the source texture as the passes see it.
       return COPY_SOURCE_FS;
+    case 'fx-fold':
+    case 'fx-down':
+    case 'fx-up':
+    case 'fx-display':
+      return displaySource(key);
   }
   if (key.startsWith('cell:')) {
     const [, mode, size] = key.split(':') as [string, RenderMode, string | undefined];

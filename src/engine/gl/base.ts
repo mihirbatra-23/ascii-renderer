@@ -116,6 +116,7 @@ export abstract class EngineBase implements RendererEngine {
   /** The source was dropped (releaseSource): free whatever is sized by it. */
   protected abstract sourceReleased(): void;
 
+  abstract clearAfterglow(): void;
   abstract render(viewport: Viewport): RenderStats;
   abstract snapshot(): GridSnapshot;
   abstract renderRaster(options: RasterOptions): HTMLCanvasElement | OffscreenCanvas;

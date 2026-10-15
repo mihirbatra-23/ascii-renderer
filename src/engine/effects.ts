@@ -12,8 +12,9 @@
  *   EffectSettings, effectSettings(params, animated)  the sliders resolved to the pass's constants
  *   effectsActive(settings)              whether the pass runs at all (with every effect off it does not)
  *   SCANLINES_PER_ROW, scanline(y0, y1, period, strength)   box-filtered scanline factor
- *   FrameSize, warp, unwarp, screenDistance, vignette        curvature: output → source position and back,
- *                                        the rounded screen edge and the vignette
+ *   FrameSize, warp, unwarp, warpBounds, screenDistance, vignette   curvature: output → source position
+ *                                        and back, what an output rectangle reads, the rounded screen
+ *                                        edge and the vignette
  *   afterglowDecay(dtMs, tauMs)          persistence: exp(−Δt / τ)
  *   bloomLevels(w, h), DOWNSAMPLE_KERNEL, UPSAMPLE_EVEN, UPSAMPLE_ODD, bloomNorm(levels, spread)
  *   srgbToLinear(c), linearToSrgb(l), AFTERGLOW_ROUNDING
@@ -30,9 +31,9 @@ export const SCANLINES_PER_ROW = 3;
 /** Darkening between the beams at scanlines = 1. */
 const SCANLINE_DEPTH = 0.75;
 /** Glow gain at bloom = 1. */
-const BLOOM_GAIN = 2.5;
+const BLOOM_GAIN = 1.6;
 /** Weight of each wider bloom level at radius 0 and 1. */
-const SPREAD = [0.3, 0.9] as const;
+const SPREAD = [0.25, 0.8] as const;
 /** Barrel distortion k at curvature = 1. */
 const CURVE_MAX = 0.24;
 /** Corner radius as a share of the half diagonal, at a trace of curvature and at 1. */
@@ -131,6 +132,29 @@ export function unwarp(x: number, y: number, frame: FrameSize, k: number): [numb
     if (done) break;
   }
   return [cx + dx * r, cy + dy * r];
+}
+
+/**
+ * Bounding box [x0, y0, x1, y1] (frame px) of the source positions the output rectangle shows. Along
+ * an edge one coordinate of the warp is linear and the other is extreme at the frame's centre line,
+ * so the corners and the edges' crossings of those lines bound it exactly.
+ */
+export function warpBounds(x0: number, y0: number, x1: number, y1: number, frame: FrameSize, k: number): [number, number, number, number] {
+  if (k === 0) return [x0, y0, x1, y1];
+  const cx = frame.width / 2;
+  const cy = frame.height / 2;
+  const points: [number, number][] = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+  if (cx > x0 && cx < x1) points.push([cx, y0], [cx, y1]);
+  if (cy > y0 && cy < y1) points.push([x0, cy], [x1, cy]);
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    const [qx, qy] = warp(x, y, frame, k);
+    box[0] = Math.min(box[0], qx);
+    box[1] = Math.min(box[1], qy);
+    box[2] = Math.max(box[2], qx);
+    box[3] = Math.max(box[3], qy);
+  }
+  return box;
 }
 
 /** Signed distance (frame px, negative inside) from a source position to the frame rectangle with rounded corners. */

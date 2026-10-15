@@ -21,6 +21,7 @@ import {
   UPSAMPLE_ODD,
   vignette,
   warp,
+  warpBounds,
   type DisplayInput,
   type EffectSettings,
   type Rgba8Image,
@@ -134,6 +135,26 @@ describe('§10 curvature', () => {
         expect(py).toBeCloseTo(y, 8);
       }
     }
+  });
+
+  it('bounds exactly what an output rectangle reads (export tiles and the preview region)', () => {
+    for (const [x0, y0, x1, y1] of [[0, 0, 160, 96], [10, 5, 60, 40], [70, 30, 150, 90], [0, 60, 30, 96]]) {
+      const [bx0, by0, bx1, by1] = warpBounds(x0, y0, x1, y1, FRAME, k);
+      let min = [Infinity, Infinity];
+      let max = [-Infinity, -Infinity];
+      for (let j = 0; j <= 40; j++) {
+        for (let i = 0; i <= 40; i++) {
+          const [qx, qy] = warp(x0 + ((x1 - x0) * i) / 40, y0 + ((y1 - y0) * j) / 40, FRAME, k);
+          min = [Math.min(min[0], qx), Math.min(min[1], qy)];
+          max = [Math.max(max[0], qx), Math.max(max[1], qy)];
+        }
+      }
+      expect(bx0).toBeCloseTo(min[0], 6);
+      expect(by0).toBeCloseTo(min[1], 6);
+      expect(bx1).toBeCloseTo(max[0], 6);
+      expect(by1).toBeCloseTo(max[1], 6);
+    }
+    expect(warpBounds(3, 4, 50, 60, FRAME, 0)).toEqual([3, 4, 50, 60]);
   });
 
   it('fills what lies outside the rounded screen with paper, and darkens towards the edges', () => {

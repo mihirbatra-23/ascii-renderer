@@ -45,6 +45,8 @@ export abstract class EngineBase implements RendererEngine {
   protected levels: Levels = { ...IDENTITY_LEVELS };
   protected source: FrameSource | null = null;
   protected info: SourceInfo | null = null;
+  /** Media time of the frame on show (SourceInfo.time), kept apart from what the source is. */
+  protected frameTime: number | undefined = undefined;
   private paramsToken = 0;
 
   async setParams(params: RenderParams): Promise<void> {
@@ -63,8 +65,10 @@ export abstract class EngineBase implements RendererEngine {
 
   setSource(source: FrameSource, info: SourceInfo): void {
     const prev = this.info;
+    const { time, ...rest } = info;
     this.source = source;
-    this.info = { ...info };
+    this.info = rest;
+    this.frameTime = time;
     const reset = !prev || prev.animated !== info.animated || prev.width !== info.width || prev.height !== info.height;
     this.sourceChanged();
     this.analysisChanged(reset);
@@ -83,6 +87,7 @@ export abstract class EngineBase implements RendererEngine {
   releaseSource(): void {
     this.source = null;
     this.info = null;
+    this.frameTime = undefined;
     this.sourceReleased();
     this.analysisChanged(true);
   }

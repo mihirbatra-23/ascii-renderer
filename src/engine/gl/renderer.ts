@@ -620,7 +620,7 @@ export class GlEngine extends EngineBase {
     let source = frame;
     let input: 0 | 1 = 0;
     if (settings.persistence > 0 && history) {
-      const step = fx.advance(frame, this.frameSerial, this.info?.time, settings.persistence, transparent);
+      const step = fx.advance(frame, this.frameSerial, this.frameTime, settings.persistence, transparent);
       if (step) afterglow = { texture: copy ? fx.copyAfterglow(state, step.previous).texture : step.previous.texture, decay: step.decay };
       source = fx.afterglow!;
       input = 1;

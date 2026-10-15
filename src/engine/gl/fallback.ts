@@ -245,7 +245,7 @@ export class CpuEngine extends EngineBase {
         this.afterglow = { current: null, previous: null, width: frame.width, height: frame.height, transparent };
       }
       const track = this.afterglow!;
-      const { advanced, decay } = this.clock.step(this.frameSerial, this.info?.time, settings.persistence);
+      const { advanced, decay } = this.clock.step(this.frameSerial, this.frameTime, settings.persistence);
       if (advanced) track.previous = track.current;
       const previous = decay > 0 ? track.previous : null;
       track.current = foldAfterglow(frame, previous, decay);

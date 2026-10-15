@@ -17,7 +17,7 @@ export function DisplaySection() {
     <Section
       title="Display"
       tab="color"
-      action={<IconButton icon="reset" label="Reset display" size="sm" onClick={() => store().resetParams('display')} />}
+      action={<IconButton icon="reset" label="Reset effects" size="sm" onClick={() => store().resetParams('display')} />}
     >
       <div className="rows">
         <ParamSlider param="bloom" label="Bloom" tooltip={TIPS.bloom} />

@@ -84,7 +84,7 @@ test.describe('desktop dock', () => {
     expect(await read(page, '[params.bloom, params.persistence]')).toEqual([0.1, 0]);
 
     await withStore(page, `s.getState().setParams({ curvature: 0.5, bloomRadius: 0.9, contrast: 1.4 })`);
-    await display.getByRole('button', { name: 'Reset display' }).click();
+    await display.getByRole('button', { name: 'Reset effects' }).click();
     expect(await read(page, EFFECTS)).toEqual({ bloom: 0, bloomRadius: 0.5, scanlines: 0, curvature: 0, persistence: 0 });
     expect(await read<number>(page, 'params.contrast')).toBe(1.4);
     await expect(display.getByRole('slider', { name: 'Radius' })).toBeDisabled();

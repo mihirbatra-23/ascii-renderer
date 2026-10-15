@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { probeCell, useStageLayout } from '../../app/engineHost';
 import { useStore, type Probe } from '../../state/store';
 import { clamp } from '../kit';
-import { visibleGrid, type StageLayout } from './layout';
+import { cellRect, visibleGrid, type StageLayout } from './layout';
 
 const GAP = 12;
 const TAG_H = 24;
@@ -18,13 +18,12 @@ export function ProbeOutline() {
   const probe = useStore((s) => s.view.probe);
   if (!layout || !probe) return null;
   const { area } = layout.box;
-  const x = layout.x - area.x + probe.col * layout.cellW;
-  const y = layout.y - area.y + probe.row * layout.cellH;
+  const cell = cellRect(layout, probe.col, probe.row);
   return (
     <div
       className="probe"
       aria-hidden="true"
-      style={{ transform: `translate(${x}px, ${y}px)`, width: layout.cellW, height: layout.cellH }}
+      style={{ transform: `translate(${cell.x - area.x}px, ${cell.y - area.y}px)`, width: cell.width, height: cell.height }}
     />
   );
 }
@@ -58,10 +57,11 @@ export function ProbeTag() {
 /** Left or right of the cell, whichever fits the visible frame and holds fewer glyphs. */
 function placeTag(layout: StageLayout, probe: Probe, width: number): { x: number; y: number } {
   const vis = visibleGrid(layout);
-  const cellX = layout.x + probe.col * layout.cellW;
-  const cellY = layout.y + probe.row * layout.cellH;
+  const cell = cellRect(layout, probe.col, probe.row);
+  const cellX = cell.x;
+  const cellY = cell.y;
   const leftX = cellX - GAP - width;
-  const rightX = cellX + layout.cellW + GAP;
+  const rightX = cellX + cell.width + GAP;
   const fitsLeft = leftX >= vis.x;
   const fitsRight = rightX + width <= vis.x + vis.width;
   let side: 'left' | 'right';
@@ -73,7 +73,7 @@ function placeTag(layout: StageLayout, probe: Probe, width: number): { x: number
   } else {
     side = cellX - vis.x > vis.x + vis.width - cellX ? 'left' : 'right';
   }
-  const y = clamp(cellY + layout.cellH / 2 - TAG_H / 2, 0, layout.box.height - TAG_H);
+  const y = clamp(cellY + cell.height / 2 - TAG_H / 2, 0, layout.box.height - TAG_H);
   return { x: side === 'left' ? leftX : rightX, y };
 }
 

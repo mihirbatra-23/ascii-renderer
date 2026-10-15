@@ -18,6 +18,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { createEngine, type CellProbe, type RendererEngine } from '../engine';
+import { effectSettings } from '../engine/effects';
 import { useStore, type ViewState } from '../state/store';
 import { selectTransparentPreview } from '../ui/export/transparency';
 import { effectiveCompare } from '../ui/stage/compare';
@@ -113,7 +114,11 @@ function draw(): void {
   if (grid.cols === 0) return publish(null);
   const state = useStore.getState();
   const view = { ...state.view, compareWith: effectiveCompare(state.view, state.params) };
-  const layout = computeLayout(box, grid, engine.getGeometry(), view, selectTransparentPreview(state));
+  // The overlays follow the curvature the render is drawn with (the probe, its outline, the ruler ticks).
+  const { curve, corner } = effectSettings(state.params, false);
+  const geometry = engine.getGeometry();
+  const radius = corner * Math.hypot((grid.cols * geometry.cellW) / 2, (grid.rows * geometry.cellH) / 2);
+  const layout = computeLayout(box, grid, geometry, view, selectTransparentPreview(state), curve > 0 ? { k: curve, corner: radius } : null);
   engine.render(layout.viewport);
   publish(layout);
   recordStats(engine, grid.cols, grid.rows);

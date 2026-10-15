@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useStageLayout } from '../../app/engineHost';
 import { useStore } from '../../state/store';
 import { clamp } from '../kit';
-import type { StageLayout } from './layout';
+import { cellRect, type StageLayout } from './layout';
 
 const X_H = 18;
 const Y_W = 22;
@@ -66,10 +66,9 @@ function CursorTick({ axis, layout }: { axis: 'x' | 'y'; layout: StageLayout }) 
   const probe = useStore((s) => s.view.probe);
   if (!probe) return null;
   const { area } = layout.box;
+  const cell = cellRect(layout, probe.col, probe.row);
   const style =
-    axis === 'x'
-      ? { width: layout.cellW, transform: `translateX(${layout.x - area.x + probe.col * layout.cellW}px)` }
-      : { height: layout.cellH, transform: `translateY(${layout.y - area.y + probe.row * layout.cellH}px)` };
+    axis === 'x' ? { width: cell.width, transform: `translateX(${cell.x - area.x}px)` } : { height: cell.height, transform: `translateY(${cell.y - area.y}px)` };
   return <i className="mk" style={style} />;
 }
 

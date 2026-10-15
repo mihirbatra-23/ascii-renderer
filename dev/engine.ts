@@ -7,7 +7,7 @@
  *     fallback engine, GPU-synchronised timings and real-time video playback
  *   - readRaster, probe, getTimings, warmup, releaseSource, compare with ramp, the minified preview
  *   - display effects (§10): GPU vs the CPU reference fed the GPU's own pictures, the afterglow over
- *     a moving clip, tiled exports without seams, the split view
+ *     a moving clip, tiled exports without seams, the split view, their cost per frame
  */
 import { DEFAULT_PARAMS, type GridSnapshot, type Levels, type RenderParams, type Viewport } from '../src/engine/types';
 import { GlEngine, type FrameProfile } from '../src/engine/gl/renderer';
@@ -1235,6 +1235,42 @@ async function cpuEffectsCheck(patch: Partial<RenderParams>, scale: number): Pro
   return { size: [withFx.width, withFx.height], expected: [e.width, e.height], changed, meanDiffVsGpu: total / ((withFx.data.length / 4) * 3), renderMs };
 }
 
+/**
+ * GPU-synchronised cost of a clip frame with `patch` (upload, analysis, compose and the display pass,
+ * medians of `runs` after 1 s of warm-up): the loaded still is set again before every frame as a
+ * frame of a clip, a 30 fps step later, so persistence folds a new frame each time.
+ */
+async function effectsProfile(patch: Partial<RenderParams>, vp: Viewport, runs: number): Promise<ProfileSummary> {
+  if (!still) throw new Error('Load a still first');
+  const frame = still;
+  await engine.setParams({ ...params, ...patch });
+  let time = 0;
+  const step = () => {
+    time += 1 / 30;
+    engine.setSource(frame, { width: frame.width, height: frame.height, animated: true, time });
+    return engine.profile(vp);
+  };
+  for (const t0 = performance.now(); performance.now() - t0 < 1000; ) step();
+  const samples: FrameProfile[] = [];
+  for (let i = 0; i < runs; i++) samples.push(step());
+  const grid = engine.getGrid();
+  const summary = {
+    mode: params.mode,
+    cols: grid.cols,
+    rows: grid.rows,
+    canvas: [engine.canvas.width, engine.canvas.height] as [number, number],
+    analysisMs: median(samples.map((s) => s.analysisMs)),
+    composeMs: median(samples.map((s) => s.composeMs)),
+    totalMs: median(samples.map((s) => s.totalMs)),
+    p95TotalMs: p95(samples.map((s) => s.totalMs)),
+  };
+  await engine.setParams(params);
+  engine.setSource(frame, { width: frame.width, height: frame.height, animated: false });
+  engine.resetHistory();
+  dirty = true;
+  return summary;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Images out
 
@@ -1425,6 +1461,7 @@ const harness = {
   tileSeamCheck,
   effectsSplitCheck,
   cpuEffectsCheck,
+  effectsProfile,
   setView: (v: { zoom?: Viewport['zoom']; compare?: number | null; compareWith?: Viewport['compareWith']; showSource?: boolean }) => {
     if (v.zoom !== undefined) zoom = v.zoom;
     if (v.compare !== undefined) compare = v.compare;

@@ -10,6 +10,7 @@ import type { RenderParams } from '../../src/engine/types';
  *     box-filtered, the Source side of a split untouched
  *   - tiled exports compose the same pixels with any tile layout (no seams)
  *   - persistence over a clip: GPU = CPU frame by frame, at two frame rates
+ *   - the cost of a clip frame with every effect on, against the same frame without them
  *   - PNG, GIF, MP4 and WebM files carry the effects; a sequence starts fresh at its first frame
  */
 
@@ -127,6 +128,31 @@ test('persistence over a moving clip: GPU = CPU, fading by time at 30 and 60 fps
     expect(r.within1).toBeGreaterThanOrEqual(0.999);
     expect(r.trail, `${fps} fps: the square leaves a trail`).toBeGreaterThan(40);
   }
+});
+
+test('performance: every effect on keeps a 200 × 110 clip frame real-time (GPU-synchronised)', async ({ page }) => {
+  await openEngine(page);
+  const info = await page.evaluate(() => window.engineHarness.gpuInfo());
+  await page.evaluate(async () => {
+    await window.engineHarness.loadPerfSource();
+    await window.engineHarness.setParams({ columns: 200 });
+    await window.engineHarness.engine.warmup();
+  });
+  const vp = { width: 1440, height: 900, devicePixelRatio: 2, zoom: 'fit' as const, panX: 0, panY: 0, compare: null, showSource: false };
+  const cost: Record<string, number> = {};
+  for (const [name, patch] of [
+    ['off', { bloom: 0, scanlines: 0, curvature: 0, persistence: 0 }],
+    ['all on', { ...ALL, persistence: 150 }],
+  ] as const) {
+    const r = await page.evaluate(({ p, v }) => window.engineHarness.effectsProfile(p, v, 30), { p: patch, v: vp });
+    console.log(
+      `effects perf | ${name.padEnd(6)} ${r.cols}x${r.rows} canvas ${r.canvas.join('x')}: analysis ${r.analysisMs.toFixed(2)} ms + compose ${r.composeMs.toFixed(2)} ms = ${r.totalMs.toFixed(2)} ms (p95 ${r.p95TotalMs.toFixed(2)}) on ${info.renderer}`,
+    );
+    expect(r.cols * 1000 + r.rows).toBe(200 * 1000 + 110);
+    cost[name] = r.totalMs;
+  }
+  // Upload, analysis, compose and the display pass of a 2880 × 1800 canvas, well within a 60 Hz frame.
+  if (!/swiftshader/i.test(info.renderer)) expect(cost['all on'], 'every effect on').toBeLessThanOrEqual(12);
 });
 
 test('PNG, GIF, MP4 and WebM carry the effects; a sequence starts fresh and is deterministic', async ({ page }) => {

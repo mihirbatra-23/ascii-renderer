@@ -1,7 +1,7 @@
 {
   "name": "ascii-renderer",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Turn images, GIFs, video and webcam input into ASCII art, live in the browser.",
   "license": "MIT",

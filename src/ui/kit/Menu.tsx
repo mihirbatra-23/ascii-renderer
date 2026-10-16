@@ -12,7 +12,12 @@ import { Popover } from './Popover';
 export interface MenuItem {
   id: string;
   label: string;
-  onSelect(): void;
+  /** Required unless `href` is set. */
+  onSelect?(): void;
+  /** Opens this URL in a new tab instead (the item renders as a link). */
+  href?: string;
+  /** 16 px icon before the label. */
+  icon?: IconName;
   /** Right-aligned mono note. */
   aux?: string;
   disabled?: boolean;
@@ -118,6 +123,19 @@ export function MenuButton({ label, items, ariaLabel, icon, variant = 'secondary
             // The aux is a description, not part of the name, so the name is what the label says.
             const auxId = entry.aux ? `${menuId}-${entry.id}-aux` : undefined;
             const describedBy = [auxId, noteId].filter(Boolean).join(' ') || undefined;
+            if (entry.href)
+              return (
+                <a key={entry.id} role="menuitem" href={entry.href} target="_blank" rel="noreferrer" tabIndex={-1} aria-describedby={describedBy} onClick={() => close(false)}>
+                  {entry.icon && <Icon name={entry.icon} />}
+                  <span className="nm">{entry.label}</span>
+                  <span className="sr"> (opens in a new tab)</span>
+                  {entry.aux && (
+                    <small id={auxId} aria-hidden="true">
+                      {entry.aux}
+                    </small>
+                  )}
+                </a>
+              );
             const item = (
               <button
                 key={entry.id}
@@ -130,10 +148,11 @@ export function MenuButton({ label, items, ariaLabel, icon, variant = 'secondary
                 onClick={() => {
                   if (entry.disabled) return;
                   close(true);
-                  entry.onSelect();
+                  entry.onSelect?.();
                 }}
               >
                 {radio && <span className="ck">{entry.checked && <Icon name="check" />}</span>}
+                {entry.icon && <Icon name={entry.icon} />}
                 <span className="nm">{entry.label}</span>
                 {entry.aux && (
                   <small id={auxId} aria-hidden="true">

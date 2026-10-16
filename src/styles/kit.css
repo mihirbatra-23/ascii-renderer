@@ -145,6 +145,7 @@ html[data-adjusting="drag"] *{user-select:none!important}
 .menu [role="option"],.menu [role="menuitem"],.menu [role="menuitemradio"]{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 8px;border:0;border-radius:var(--r-md);background:transparent;color:var(--tx-2);font-size:var(--fs-13);text-align:left;cursor:pointer;white-space:nowrap}
 .menu [role="option"] .nm,.menu [role="menuitem"] .nm,.menu [role="menuitemradio"] .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .menu small{font:var(--fs-11)/1 var(--mono);color:var(--tx-3)}
+.menu a[role="menuitem"]{text-decoration:none}
 .menu [aria-selected="true"],.menu [aria-checked="true"]{background:var(--g3);color:var(--tx-1)}
 .menu [data-active="true"],.menu [role="menuitem"]:hover,.menu [role="menuitemradio"]:hover,.menu [role="menuitem"]:focus,.menu [role="menuitemradio"]:focus{background:var(--g3);color:var(--tx-1)}
 .menu [role="menuitem"]:focus-visible,.menu [role="menuitemradio"]:focus-visible{outline-offset:-2px}

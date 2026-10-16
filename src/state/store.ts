@@ -158,7 +158,9 @@ export interface UiState {
   sheetTab: SheetTab;
   sheetDetent: SheetDetent;
   shortcutsOpen: boolean;
-  /** The "Close {file}?" confirmation that Back, the wordmark and the phone menu open (shell/LeaveDialog). */
+  /** The About dialog, opened from the wordmark menu and the phone menu (shell/AboutDialog). */
+  aboutOpen: boolean;
+  /** The "Close {file}?" confirmation that Back and the phone menu open (shell/LeaveDialog). */
   leaveOpen: boolean;
   dragOver: DragInfo | null;
   /** Latest polite announcement; `id` changes so repeating the same text is re-announced. */
@@ -353,6 +355,7 @@ export const useStore = create<AppState>()(
         sheetTab: 'adjust',
         sheetDetent: 'half',
         shortcutsOpen: false,
+        aboutOpen: false,
         leaveOpen: false,
         dragOver: null,
         announcement: { id: 0, text: '' },

@@ -14,6 +14,7 @@ import { useDocumentTitle, useGlobalShortcuts, usePasteToOpen, useSettingsLinks,
 import { selectIsAnimated, useStore, type SheetDetent } from './state/store';
 import Inspector from './ui/inspector/Inspector';
 import { ModeTiles, SheetGrab, ToastHost, type SheetDetentSpec } from './ui/kit';
+import AboutDialog from './ui/shell/AboutDialog';
 import DropOverlay from './ui/shell/DropOverlay';
 import ShortcutsOverlay from './ui/shell/ShortcutsOverlay';
 import StatusBar from './ui/shell/StatusBar';
@@ -40,6 +41,7 @@ export default function App() {
     <>
       {editing ? <Editor /> : <Start />}
       <ShortcutsOverlay />
+      <AboutDialog />
       <LiveRegion />
     </>
   );

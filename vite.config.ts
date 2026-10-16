@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
@@ -30,10 +31,20 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/** When the build's code was last changed (its commit time; the build time outside a git checkout), for the About dialog. */
+function buildDate(): string {
+  try {
+    return execSync('git log -1 --format=%cI', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || new Date().toISOString();
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
 // Static, client-only build: deployable to GitHub Pages / Vercel as plain files.
 export default defineConfig({
   base: './',
   plugins: [react(), contentSecurityPolicy()],
+  define: { __BUILD_DATE__: JSON.stringify(buildDate()) },
   worker: { format: 'es' },
   server: { port: 5173, strictPort: true },
   build: {

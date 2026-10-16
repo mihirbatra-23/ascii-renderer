@@ -1,0 +1,15 @@
+/* About (AboutDialog.tsx): 480 px on desktop, the kit's bottom sheet on phones. */
+.dialog.about-dlg{width:min(480px,calc(100vw - 32px))}
+.about-dlg .dlg-b{display:flex;flex-direction:column;gap:var(--s4);padding:var(--s5) var(--s4)}
+/* The title spans the body: 150 columns of Geist Mono, whose advance is 0.6 em, so 1 em is the width / 90. */
+.ab-art{container-type:inline-size}
+.ab-art pre{margin:0;font:400 calc(100cqw / 90)/1.2 var(--mono);letter-spacing:0;color:var(--ink);white-space:pre;overflow:hidden}
+.ab-text{margin:0;font-size:var(--fs-13);line-height:20px;color:var(--tx-2);text-wrap:pretty}
+.ab-text a{color:var(--tx-2);text-decoration:underline;text-decoration-color:var(--line-3);text-underline-offset:3px}
+.ab-text a:hover{color:var(--tx-1);text-decoration-color:var(--tx-3)}
+.about-dlg section{margin-top:var(--s2)}
+.ab-facts{margin:0}
+.ab-facts div{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:28px;border-top:1px solid var(--line)}
+.ab-facts dt{font-size:var(--fs-13);line-height:18px;color:var(--tx-2)}
+.ab-facts dd{margin:0;font:var(--fs-12)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--tx-1)}
+@media (max-width:640px){.dialog.about-dlg{width:100%}}

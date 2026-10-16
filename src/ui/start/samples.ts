@@ -8,6 +8,7 @@ import { version } from '../../../package.json';
 
 export const APP_VERSION = version;
 export const REPO_URL = 'https://github.com/mihirbatra-23/ascii-renderer';
+export const CASE_STUDY_URL = 'https://mihirbatra.in/playground/ascii-renderer';
 
 export interface Sample {
   /** Shortcut key on the start screen ('1'–'3'). */

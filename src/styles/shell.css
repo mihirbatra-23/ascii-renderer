@@ -17,6 +17,10 @@
 .wm{display:flex;align-items:center;gap:var(--s2);text-decoration:none;color:var(--tx-1);white-space:nowrap;border-radius:var(--r-sm)}
 .wm-a{font:600 12px/1 var(--mono);letter-spacing:.08em;padding:4px 5px 4px 6px;border:1px solid var(--line-3);border-radius:var(--r-sm)}
 .wm-b{font:500 var(--fs-14)/1 var(--sans);letter-spacing:-.01em}
+/* In the editor the wordmark opens the app menu: a ghost button whose padding sits outside the wordmark, so it does not move. */
+.btn.wm-menu{padding:0 var(--s1) 0 6px;margin:0 calc(-1 * var(--s1)) 0 -6px;gap:var(--s2);color:var(--tx-1)}
+.btn.wm-menu>.i{width:12px;height:12px;margin-left:-2px;color:var(--tx-3)}
+.btn.wm-menu[aria-expanded="true"]{background:var(--g3)}
 .src{display:flex;align-items:center;gap:var(--s2);min-width:0;color:var(--tx-3)}
 .src-name{color:var(--tx-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .src-meta{font:var(--fs-12)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--tx-3);white-space:nowrap;margin-left:var(--s1)}

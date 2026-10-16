@@ -265,9 +265,9 @@ test('Back asks first: Cancel and Esc stay (focus back on Back), Enter or Close 
   await expect(back).toBeFocused();
   expect(await store<string>(page, 's.getState().media.status')).toBe('ready');
 
-  // The wordmark asks the same; Enter confirms. Settings survive the close.
+  // Enter confirms. Settings survive the close.
   await store(page, "s.getState().setParam('contrast', 1.4)");
-  await page.getByRole('link', { name: 'ASCII Renderer home' }).click();
+  await back.click();
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.locator('.src-name')).toHaveCount(0);
@@ -288,4 +288,36 @@ test('phone: a 16:9 preview with a one-line readout, no rulers or caption', asyn
   const va = (await page.locator('.va').boundingBox())!;
   expect(Math.round(va.width)).toBe(358);
   expect(Math.abs(va.height - (358 * 9) / 16)).toBeLessThan(1);
+});
+
+test('the wordmark opens the app menu: About, the shortcuts, the case study and the repository', async ({ page }) => {
+  await openSample(page);
+  // The repository moved from the top bar into the menu.
+  await expect(page.locator('header.top').getByRole('link', { name: /GitHub repository/ })).toHaveCount(0);
+  const trigger = page.getByRole('button', { name: 'ASCII Renderer menu' });
+  await trigger.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['About ASCII Renderer', 'Keyboard shortcuts', /^Read the case study/, /^View on GitHub/]);
+  await expect(menu.getByRole('menuitem', { name: /Read the case study/ })).toHaveAttribute('href', 'https://mihirbatra.in/playground/ascii-renderer');
+  await expect(menu.getByRole('menuitem', { name: /View on GitHub/ })).toHaveAttribute('target', '_blank');
+  await expect(menu.locator('[role="menuitem"] svg')).toHaveCount(4);
+
+  await menu.getByRole('menuitem', { name: 'About ASCII Renderer' }).click();
+  const about = page.getByRole('dialog', { name: 'About ASCII Renderer' });
+  await expect(about).toBeVisible();
+  // The title is the engine's own text render, spanning the body.
+  const art = about.getByRole('img', { name: 'ASCII Renderer' });
+  expect((await art.textContent())!.split('\n')).toHaveLength(8);
+  const [artBox, bodyBox] = await Promise.all([art.boundingBox(), about.locator('.dlg-b').boundingBox()]);
+  expect(artBox!.width).toBeGreaterThan(bodyBox!.width - 40);
+  await expect(about).toContainText('Designed and built by Mihir Batra');
+  await expect(about.getByRole('link', { name: 'mihirbatra.in' })).toHaveAttribute('href', 'https://mihirbatra.in/playground/ascii-renderer');
+  await expect(about.locator('dd').first()).toHaveText(/^\d+\.\d+\.\d+$/);
+  await page.keyboard.press('Escape');
+  await expect(about).toBeHidden();
+  expect(await store<boolean>(page, 's.getState().ui.aboutOpen')).toBe(false);
+
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
 });

@@ -1,8 +1,8 @@
 /**
- * Top bar (spec §2): Back | wordmark | source chip (icon, name, mono meta) … undo / redo |
- * GitHub · Open ⌘O (with a menu of the other ways in: paste, camera) · Export ⌘E (the screen's one
- * primary action, aria-expanded while open). Back, the wordmark and the phone menu's Close file all
- * ask first (LeaveDialog).
+ * Top bar (spec §2): Back | wordmark menu | source chip (icon, name, mono meta) … undo / redo |
+ * Open ⌘O (with a menu of the other ways in: paste, camera) · Export ⌘E (the screen's one primary
+ * action, aria-expanded while open). The wordmark opens About, the shortcuts, the case study and the
+ * repository. Back and the phone menu's Close file ask first (LeaveDialog).
  *
  * Phones keep the wordmark, an Open icon button and Export, plus a ⋯ button for everything the
  * desktop shows elsewhere (undo, presets, view, zoom, camera, shortcuts: PhoneMenu).
@@ -11,10 +11,10 @@ import { cameraAvailable, openCamera } from '../../app/controller';
 import { shortcutLabel } from '../../app/shortcuts';
 import { selectCanRedo, selectCanUndo, selectHasMedia, useStore, type MediaInfo } from '../../state/store';
 import { Icon } from '../icons';
-import { Button, IconButton, LinkButton, MenuButton, Tooltip, type MenuEntry } from '../kit';
+import { Button, IconButton, MenuButton, type MenuEntry } from '../kit';
 import { dims, formatBytes, formatFps } from '../stage/format';
 import { pasteAndOpen, pickAndOpen } from '../start/openers';
-import { REPO_URL } from '../start/samples';
+import { CASE_STUDY_URL, REPO_URL } from '../start/samples';
 import LeaveDialog, { requestLeave } from './LeaveDialog';
 import PhoneMenu from './PhoneMenu';
 
@@ -30,13 +30,6 @@ export default function TopBar() {
       <History />
       <span className="vr desk-only" />
       <div className="acts">
-        <Tooltip label="GitHub repository">
-          <LinkButton variant="ghost" icon="github" className="gh desk-only" href={REPO_URL} target="_blank" rel="noreferrer" aria-label="GitHub repository (opens in a new tab)">
-            <span className="lbl-opt" aria-hidden="true">
-              GitHub
-            </span>
-          </LinkButton>
-        </Tooltip>
         <OpenGroup />
         <IconButton className="phone-only" variant="secondary" icon="folder" label="Open file" onClick={pickAndOpen} />
         <ExportButton />
@@ -53,20 +46,30 @@ function PageHeading() {
   return <h1 className="sr">{name ? `${name} · ASCII Renderer` : 'ASCII Renderer'}</h1>;
 }
 
+/** The wordmark is the app menu: About, the shortcuts, and the case study and repository in new tabs. */
 function Wordmark() {
+  const setUi = useStore((s) => s.setUi);
+  const items: MenuEntry[] = [
+    { id: 'about', label: 'About ASCII Renderer', icon: 'info', onSelect: () => setUi({ aboutOpen: true }) },
+    { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', onSelect: () => setUi({ shortcutsOpen: true }) },
+    'separator',
+    { id: 'case-study', label: 'Read the case study', icon: 'doc', href: CASE_STUDY_URL },
+    { id: 'github', label: 'View on GitHub', icon: 'github', href: REPO_URL },
+  ];
   return (
-    <a
-      className="wm"
-      href="./"
-      aria-label="ASCII Renderer home"
-      onClick={(e) => {
-        e.preventDefault();
-        requestLeave();
-      }}
-    >
-      <span className="wm-a">ASCII</span>
-      <span className="wm-b">Renderer</span>
-    </a>
+    <MenuButton
+      label={
+        <>
+          <span className="wm-a">ASCII</span>
+          <span className="wm-b">Renderer</span>
+        </>
+      }
+      ariaLabel="ASCII Renderer menu"
+      items={items}
+      variant="ghost"
+      align="start"
+      className="wm wm-menu"
+    />
   );
 }
 

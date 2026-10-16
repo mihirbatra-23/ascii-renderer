@@ -40,19 +40,19 @@ columns: 1fr (stage)    | var(--w-dock)  336px, 304px at <= 1280px
 
 - **Top bar** (48 px, `--g1`, bottom hairline), from left to right:
   - Back to start screen (ghost arrow icon button; it opens the close confirmation below);
-  - wordmark;
+  - the wordmark, which opens the app menu (a ghost button with a 12 px chevron, `--g3` while open): About ASCII Renderer, Keyboard shortcuts, then Read the case study and View on GitHub, which open in a new tab; every item has a 16 px icon;
   - a 1 × 20 px divider;
   - the source chip (icon, filename, mono meta);
   - flexible space;
   - undo / redo (ghost icon buttons);
   - a divider;
-  - GitHub (ghost, GitHub mark and label);
   - Open ⌘O (secondary split button: the main part opens the file picker; its chevron, "More ways to open", lists Choose file…, Paste and Camera);
   - Export ⌘E (primary).
 
   Padding is 8 px left (so the back arrow's glyph lands on x = 16), 12 px right, and the gap is 12 px.
 
-  Back, the wordmark and the phone More sheet's Close file / Stop camera all open one confirmation: a 400 px alert dialog with no header, the title "Close {file name}?" (camera: "Stop the camera?"), the line "Your settings are kept." and a footer with Cancel and Close file (camera: Stop camera). Focus starts on Cancel; Enter confirms from anywhere else in the dialog, Esc cancels and returns focus to Back.
+  Back and the phone More sheet's Close file / Stop camera all open one confirmation: a 400 px alert dialog with no header, the title "Close {file name}?" (camera: "Stop the camera?"), the line "Your settings are kept." and a footer with Cancel and Close file (camera: Stop camera). Focus starts on Cancel; Enter confirms from anywhere else in the dialog, Esc cancels and returns focus to Back.
+- **About** (480 px dialog; a bottom sheet on phones): "ASCII RENDERER" as the app renders it (Geist Mono 600 title, Shape, Mono, 150 columns, kept as text and set in Geist Mono across the body's full width in `--ink`), one paragraph on what the app does and who made it with a link to the case study, and a Build section with the version and the date of the build's commit.
 - **Stage header** (48 px, `--g0`): the view segmented control (Output / Split / Source), in Split the compare menu ("vs Original ▾" / "vs Ramp ▾"), and an optional context label on the left; the Rulers toggle, zoom group (− 75% +) and Fit on the right. It is the same height as the dock header, so the two hairlines line up. It follows the stage's own width (container queries), not the window's: at ≤ 720 px the context label hides; at ≤ 500 px (≤ 640 px while Split shows its compare menu) the view switch and Fit become icon-only, keeping their names as labels; at ≤ 440 px the compare menu shows only "vs ▾". The "Ramp render" choice is disabled, with the reason under it, while the output is itself Ramp without contour lines (the split then shows the original).
 - **Stage viewport:** the frame is centred both ways. The frame reserves 28 px on the left and 24 px on top for the rulers or dimension lines, and has a 10 px gap before the caption.
 - **Dock:** a sticky 48 px header, a scrolling body and an optional sticky footer. Sections are separated by hairlines.
@@ -86,9 +86,9 @@ The boards use cell widths of 6, 5.6 (video), 5 (≤ 1280) and 4 (≤ 1100) px t
 |---|---|
 | ≥ 1281 | As drawn. Dock is 336 px. |
 | 1101–1280 | Dock 304 px. Value fields 52 px. Source meta drops the file size. Status bar drops GPU. Format tiles and fact cells tighten their padding. |
-| 641–1100 | Ruler labels thin to every 20 columns, so numerals stay at 10 px. The transport hides In / Out / Dur (they stay in the export sheet and keyboard ⇧I / ⇧O), and Loop becomes icon plus kbd; on a stage ≤ 640 px the frame counter and duration go and the speed segment collapses to a "1× ▾" menu. GitHub becomes icon-only (with an `aria-label` and tooltip). **Mode tiles keep their labels** (5 × 51 px tiles fit "Halftone" at 12 px). At 1024 × 768 the dock body scrolls; Mode, Grid and Tone stay above the fold. Below about 900 px the start screen's URL field takes its own line under Choose file / Paste / Camera. |
+| 641–1100 | Ruler labels thin to every 20 columns, so numerals stay at 10 px. The transport hides In / Out / Dur (they stay in the export sheet and keyboard ⇧I / ⇧O), and Loop becomes icon plus kbd; on a stage ≤ 640 px the frame counter and duration go and the speed segment collapses to a "1× ▾" menu. **Mode tiles keep their labels** (5 × 51 px tiles fit "Halftone" at 12 px). At 1024 × 768 the dock body scrolls; Mode, Grid and Tone stay above the fold. Below about 900 px the start screen's URL field takes its own line under Choose file / Paste / Camera. |
 | ≤ 500 tall (wider than 640) | A phone in landscape or a short window: the rulers, dimension lines and caption are hidden and the fit padding drops to 8 px, and the timeline strip is 28 px, so the preview keeps most of the stage. |
-| ≤ 640 (phone) | Single column. Top bar shows the wordmark, an Open icon button, Export and a ⋯ More button. More opens a sheet with what the hidden desktop chrome offered: Undo / Redo and Reset all, the view (Output / Split / Source, and what Split compares with), zoom (Out / In / Fit / 100%), the built-in and saved looks with Save as preset… and Copy settings link, Paste / Camera / Close file, and the Shortcuts sheet. A mode strip (5 tiles, 52 px) is pinned under the top bar. The preview is full width at 16:9 with a one-line readout ("Grid 160 × 45 · Render 2.4 ms · FPS 60"; a clip shows its transport there instead, a camera both). While the sheet is at Full, toasts sit under the top bar instead of over the sheet. The dock becomes a bottom sheet with Adjust / Glyphs / Color tabs. Rulers, the stage header and the status bar are hidden. The transport becomes a strip above the sheet: prev, play, next, timecode, loop and the timeline with trim. |
+| ≤ 640 (phone) | Single column. Top bar shows the wordmark, an Open icon button, Export and a ⋯ More button. More opens a sheet with what the hidden desktop chrome offered: Undo / Redo and Reset all, the view (Output / Split / Source, and what Split compares with), zoom (Out / In / Fit / 100%), the built-in and saved looks with Save as preset… and Copy settings link, Paste / Camera / Close file, and Help with Keyboard shortcuts and About. A mode strip (5 tiles, 52 px) is pinned under the top bar. The preview is full width at 16:9 with a one-line readout ("Grid 160 × 45 · Render 2.4 ms · FPS 60"; a clip shows its transport there instead, a camera both). While the sheet is at Full, toasts sit under the top bar instead of over the sheet. The dock becomes a bottom sheet with Adjust / Glyphs / Color tabs. Rulers, the stage header and the status bar are hidden. The transport becomes a strip above the sheet: prev, play, next, timecode, loop and the timeline with trim. |
 
 ### Phone sheet
 

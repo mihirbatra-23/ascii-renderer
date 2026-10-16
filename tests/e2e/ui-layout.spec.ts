@@ -205,7 +205,7 @@ test.describe('phone', () => {
     await more.click();
     const sheet = page.getByRole('dialog', { name: 'More' });
     await expect(sheet).toBeVisible();
-    for (const name of ['Undo', 'Redo', 'Reset all', 'Fit', 'Keyboard shortcuts', 'Paste']) await expect(sheet.getByRole('button', { name, exact: true })).toBeVisible();
+    for (const name of ['Undo', 'Redo', 'Reset all', 'Fit', 'Keyboard shortcuts', 'About', 'Paste']) await expect(sheet.getByRole('button', { name, exact: true })).toBeVisible();
     await expect(sheet.getByRole('radiogroup', { name: 'Theme' })).toHaveCount(0);
     for (const name of ['Edit', 'View', 'Zoom', 'Presets', 'Source', 'Help']) await expect(sheet.getByRole('heading', { name, exact: true })).toBeVisible();
 

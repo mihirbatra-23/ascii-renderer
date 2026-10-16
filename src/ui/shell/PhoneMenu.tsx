@@ -220,15 +220,20 @@ function SourceGroup({ onDone }: { onDone(): void }) {
 }
 
 function HelpGroup({ onDone }: { onDone(): void }) {
-  const showShortcuts = () => {
+  const show = (ui: 'shortcutsOpen' | 'aboutOpen') => {
     onDone();
-    useStore.getState().setUi({ shortcutsOpen: true });
+    useStore.getState().setUi({ [ui]: true });
   };
   return (
     <Group title="Help">
-      <Button icon="keyboard" stretch="wide" onClick={showShortcuts}>
-        Keyboard shortcuts
-      </Button>
+      <div className="pm-row">
+        <Button icon="keyboard" onClick={() => show('shortcutsOpen')}>
+          Keyboard shortcuts
+        </Button>
+        <Button icon="info" onClick={() => show('aboutOpen')}>
+          About
+        </Button>
+      </div>
     </Group>
   );
 }
